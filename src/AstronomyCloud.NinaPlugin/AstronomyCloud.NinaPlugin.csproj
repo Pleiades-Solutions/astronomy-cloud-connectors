@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows7.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>AstronomyCloud.NinaPlugin</RootNamespace>
+    <AssemblyName>AstronomyCloud.NinaPlugin</AssemblyName>
+    <Version Condition="'$(Version)' == ''">0.1.0.0</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+    <AssemblyTitle>Astronomy Cloud</AssemblyTitle>
+    <Description>Automatically and safely imports N.I.N.A. captures into Astronomy Cloud</Description>
+    <Company>Pleiades Solutions</Company>
+    <Product>Astronomy Cloud</Product>
+    <Copyright>Copyright © 2026 Pleiades Solutions</Copyright>
+    <RepositoryUrl>https://github.com/Pleiades-Solutions/astronomy-cloud-connectors</RepositoryUrl>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <UseWPF>true</UseWPF>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugType>portable</DebugType>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="MinimumApplicationVersion" Value="3.2.0.9001" />
+    <AssemblyMetadata Include="License" Value="MPL-2.0" />
+    <AssemblyMetadata Include="LicenseURL" Value="https://www.mozilla.org/en-US/MPL/2.0/" />
+    <AssemblyMetadata Include="Repository" Value="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors" />
+    <AssemblyMetadata Include="Homepage" Value="https://cloud.astronomy.store/" />
+    <AssemblyMetadata Include="Tags" Value="cloud,upload,sync,astrophotography,nina" />
+    <AssemblyMetadata Include="LongDescription" Value="Astronomy Cloud persists every completed N.I.N.A. capture in a durable local queue and uploads it in the background. Device authorization opens in the browser, transfers resume after interruptions, and no local or cloud file is ever deleted by the plugin." />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AstronomyCloud.ConnectorCore\AstronomyCloud.ConnectorCore.csproj" />
+    <PackageReference Include="NINA.Plugin" Version="3.2.0.9001" ExcludeAssets="runtime" />
+    <PackageReference Include="System.ComponentModel.Composition" Version="8.0.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,47 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="Astronomy Cloud Sync"
+      Manufacturer="Pleiades Solutions"
+      Version="1.0.0"
+      UpgradeCode="861F208A-CA58-46C3-98E6-7CDB422A258F"
+      Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer Astronomy Cloud Sync version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Astronomy Cloud Sync">
+        <Component Id="SyncCliComponent" Guid="*">
+          <File
+              Id="SyncCliExecutable"
+              Source="$(var.PublishDirectory)\cli\astronomy-cloud-sync.exe"
+              KeyPath="yes" />
+        </Component>
+        <Component Id="SyncGuiComponent" Guid="*">
+          <File
+              Id="SyncGuiExecutable"
+              Source="$(var.PublishDirectory)\gui\AstronomyCloud.Sync.exe"
+              KeyPath="yes" />
+        </Component>
+        <Component Id="LicenseComponent" Guid="*">
+          <File
+              Id="LicenseFile"
+              Source="$(var.PublishDirectory)\LICENSE"
+              KeyPath="yes" />
+        </Component>
+        <Component Id="BackgroundSyncInstallerComponent" Guid="*">
+          <File
+              Id="BackgroundSyncInstaller"
+              Source="$(var.PublishDirectory)\install-user-background-sync.ps1"
+              KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Complete" Title="Astronomy Cloud Sync" Level="1">
+      <ComponentRef Id="SyncCliComponent" />
+      <ComponentRef Id="SyncGuiComponent" />
+      <ComponentRef Id="LicenseComponent" />
+      <ComponentRef Id="BackgroundSyncInstallerComponent" />
+    </Feature>
+  </Package>
+</Wix>

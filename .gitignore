@@ -1,0 +1,6 @@
+**/bin/
+**/obj/
+artifacts/
+packages/
+publish/
+!AstronomyCloud.Connectors.sln

@@ -1,0 +1,7 @@
+**/bin
+**/obj
+artifacts
+packages
+publish
+.git
+.DS_Store

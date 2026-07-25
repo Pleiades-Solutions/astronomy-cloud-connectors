@@ -1,0 +1,45 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AstronomyCloud.ConnectorCore", "src\AstronomyCloud.ConnectorCore\AstronomyCloud.ConnectorCore.csproj", "{62E97EBA-C381-4A0E-BE8D-A18B5A743846}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AstronomyCloud.SyncAgent", "src\AstronomyCloud.SyncAgent\AstronomyCloud.SyncAgent.csproj", "{57F46C6B-B127-4C91-A460-E629F65C295A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AstronomyCloud.Sync.Cli", "src\AstronomyCloud.Sync.Cli\AstronomyCloud.Sync.Cli.csproj", "{B9354799-2E71-417E-BEBE-BD1723708446}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AstronomyCloud.Sync.Gui", "src\AstronomyCloud.Sync.Gui\AstronomyCloud.Sync.Gui.csproj", "{CB5D652C-FD63-4CF4-9075-A97CA659A916}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AstronomyCloud.NinaPlugin", "src\AstronomyCloud.NinaPlugin\AstronomyCloud.NinaPlugin.csproj", "{86DDF2A5-380A-4D82-B1EB-930C734C7B12}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{62E97EBA-C381-4A0E-BE8D-A18B5A743846}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{62E97EBA-C381-4A0E-BE8D-A18B5A743846}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{62E97EBA-C381-4A0E-BE8D-A18B5A743846}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{62E97EBA-C381-4A0E-BE8D-A18B5A743846}.Release|Any CPU.Build.0 = Release|Any CPU
+		{57F46C6B-B127-4C91-A460-E629F65C295A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{57F46C6B-B127-4C91-A460-E629F65C295A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{57F46C6B-B127-4C91-A460-E629F65C295A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{57F46C6B-B127-4C91-A460-E629F65C295A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B9354799-2E71-417E-BEBE-BD1723708446}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B9354799-2E71-417E-BEBE-BD1723708446}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B9354799-2E71-417E-BEBE-BD1723708446}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B9354799-2E71-417E-BEBE-BD1723708446}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CB5D652C-FD63-4CF4-9075-A97CA659A916}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CB5D652C-FD63-4CF4-9075-A97CA659A916}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CB5D652C-FD63-4CF4-9075-A97CA659A916}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CB5D652C-FD63-4CF4-9075-A97CA659A916}.Release|Any CPU.Build.0 = Release|Any CPU
+		{86DDF2A5-380A-4D82-B1EB-930C734C7B12}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{86DDF2A5-380A-4D82-B1EB-930C734C7B12}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{86DDF2A5-380A-4D82-B1EB-930C734C7B12}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{86DDF2A5-380A-4D82-B1EB-930C734C7B12}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

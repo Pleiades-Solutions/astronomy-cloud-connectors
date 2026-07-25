@@ -1,0 +1,15 @@
+[Unit]
+Description=Astronomy Cloud additive folder synchronization
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/astronomy-cloud-sync service
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
