@@ -11,7 +11,15 @@
 #include <pjsr/UndoFlag.jsh>
 
 #define TITLE "Astronomy Cloud Upload"
-#define VERSION "1.0.0"
+#define VERSION "1.0.1"
+
+function connectorInstallCommand()
+{
+   return "python -m pip install \"astronomy-cloud @ "
+        + "https://github.com/Pleiades-Solutions/"
+        + "astronomy-cloud-connectors/archive/refs/tags/v0.1.1.tar.gz"
+        + "#subdirectory=python\"";
+}
 
 function temporaryExportPath( window )
 {
@@ -82,7 +90,19 @@ function uploadFile( path, identity, importName )
       "--relative-path", importName,
       "--name", importName
    ];
-   process.start( "astronomy-cloud", arguments );
+   try
+   {
+      process.start( "astronomy-cloud", arguments );
+   }
+   catch ( error )
+   {
+      throw new Error(
+         "The astronomy-cloud command could not be started. Install it with "
+         + connectorInstallCommand()
+         + " and make sure its executable directory is available in PATH. "
+         + error.toString()
+      );
+   }
    while ( !process.waitForFinished( 250 ) )
       CoreApplication.processEvents();
 

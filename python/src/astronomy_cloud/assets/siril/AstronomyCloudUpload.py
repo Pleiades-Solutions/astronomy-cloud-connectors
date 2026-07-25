@@ -1,25 +1,59 @@
 from __future__ import annotations
 
+import importlib
+import subprocess
 import sys
 
 import sirilpy as s
+
+
+_CONNECTOR_SPEC = (
+    "astronomy-cloud @ https://github.com/Pleiades-Solutions/"
+    "astronomy-cloud-connectors/archive/refs/tags/v0.1.1.tar.gz"
+    "#subdirectory=python"
+)
 
 
 if not s.check_module_version(">=1.0.0"):
     print("Astronomy Cloud requires Siril 1.4 or newer.")
     raise SystemExit(1)
 
-s.ensure_installed("astronomy-cloud")
+
+def _ensure_astronomy_cloud() -> None:
+    try:
+        import astronomy_cloud.integrations.siril  # noqa: F401
+
+        return
+    except ModuleNotFoundError:
+        pass
+
+    print("Installing the Astronomy Cloud connector...")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            _CONNECTOR_SPEC,
+        ],
+        check=True,
+    )
+    importlib.invalidate_caches()
 
 
 def main() -> int:
-    from astronomy_cloud.integrations.siril import upload_active_image
-
     interface = s.SirilInterface()
     interface.connect()
     try:
+        _ensure_astronomy_cloud()
+        from astronomy_cloud.integrations.siril import upload_active_image
+
         upload_active_image(interface)
-        interface.log("Astronomy Cloud: saved image uploaded.", s.LogColor.GREEN)
+        interface.log(
+            "Astronomy Cloud: saved image uploaded.",
+            s.LogColor.GREEN,
+        )
         return 0
     except Exception as error:
         interface.log(f"Astronomy Cloud: {error}", s.LogColor.RED)

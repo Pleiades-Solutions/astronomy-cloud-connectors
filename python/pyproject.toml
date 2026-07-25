@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "astronomy-cloud"
-version = "0.1.0"
+version = "0.1.1"
 description = "Official Python connector for additive Astronomy Cloud imports"
 requires-python = ">=3.10"
 license = "MPL-2.0"
@@ -42,12 +42,8 @@ jupyter = [
   "ipython>=8",
   "jupyter-server>=2",
 ]
-carta = [
-  "carta>=1.3,<2",
-]
 all = [
   "astropy>=6",
-  "carta>=1.3,<2",
   "ipython>=8",
   "jupyter-server>=2",
 ]

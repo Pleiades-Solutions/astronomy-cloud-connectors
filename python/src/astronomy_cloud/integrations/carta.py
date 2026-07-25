@@ -9,6 +9,11 @@ from typing import Mapping, Protocol
 
 
 SOURCE_TYPE = CONNECTION_TYPE = "CARTA_PLUGIN"
+_OFFICIAL_CARTA_COMMIT = "989af8ed97238931abe5f235add37e0813bf7e0b"
+_OFFICIAL_CARTA_ARCHIVE = (
+    f"https://github.com/CARTAvis/carta-python/archive/{_OFFICIAL_CARTA_COMMIT}.tar.gz"
+)
+_OFFICIAL_CARTA_INSTALL = f'python -m pip install "carta @ {_OFFICIAL_CARTA_ARCHIVE}"'
 
 
 class UploadClient(Protocol):
@@ -158,7 +163,9 @@ def connect_to_carta_session(
         from carta.token import BackendToken, ControllerToken
     except ImportError as exc:
         raise CartaIntegrationError(
-            "The official CARTA Python scripting wrapper is not installed."
+            "The official CARTAvis Python scripting wrapper is not installed. "
+            f"Install the immutable v1.2.0 source with: {_OFFICIAL_CARTA_INSTALL}. "
+            "Do not install the unrelated PyPI package named 'carta'."
         ) from exc
 
     if controller_token_file is not None and backend_token:
@@ -227,7 +234,12 @@ def _map_to_local_file(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Send a file from CARTA to Astronomy Cloud through CARTA's official Python scripting API."
+        description="Send a file from CARTA to Astronomy Cloud through CARTA's official Python scripting API.",
+        epilog=(
+            "Active-frame mode requires the official CARTAvis/carta-python "
+            f"wrapper. Install it with: {_OFFICIAL_CARTA_INSTALL}. "
+            "The PyPI package named 'carta' is unrelated."
+        ),
     )
     parser.add_argument(
         "path", nargs="?", help="A local file, or omit it to use CARTA's active frame."
