@@ -1,0 +1,7 @@
+{
+  "ServerApp": {
+    "jpserver_extensions": {
+      "astronomy_cloud.jupyter_server": true
+    }
+  }
+}

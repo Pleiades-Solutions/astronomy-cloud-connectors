@@ -1,5 +1,6 @@
 **/bin/
 **/obj/
+**/.avalonia-build-tasks/
 artifacts/
 packages/
 publish/

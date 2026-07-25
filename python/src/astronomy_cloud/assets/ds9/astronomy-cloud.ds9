@@ -1,0 +1,4 @@
+Astronomy Cloud: Send active file
+*
+menu
+astronomy-cloud-ds9 --xpa "$xpa" |& $text

@@ -9,6 +9,13 @@ public enum ConnectorConnectionType
     SyncAgent,
     Cli,
     Docker,
+    PythonPackage,
+    AstropyPackage,
+    JupyterExtension,
+    Ds9Plugin,
+    CartaPlugin,
+    SirilPlugin,
+    PixInsightPlugin,
 }
 
 public static class ConnectorConnectionTypeExtensions
@@ -20,6 +27,13 @@ public static class ConnectorConnectionTypeExtensions
             ConnectorConnectionType.SyncAgent => "SYNC_AGENT",
             ConnectorConnectionType.Cli => "CLI",
             ConnectorConnectionType.Docker => "DOCKER",
+            ConnectorConnectionType.PythonPackage => "PYTHON_PACKAGE",
+            ConnectorConnectionType.AstropyPackage => "ASTROPY_PACKAGE",
+            ConnectorConnectionType.JupyterExtension => "JUPYTER_EXTENSION",
+            ConnectorConnectionType.Ds9Plugin => "DS9_PLUGIN",
+            ConnectorConnectionType.CartaPlugin => "CARTA_PLUGIN",
+            ConnectorConnectionType.SirilPlugin => "SIRIL_PLUGIN",
+            ConnectorConnectionType.PixInsightPlugin => "PIXINSIGHT_PLUGIN",
             _ => throw new ArgumentOutOfRangeException(nameof(connectionType)),
         };
 }

@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "astronomy-cloud"
+version = "0.1.0"
+description = "Official Python connector for additive Astronomy Cloud imports"
+requires-python = ">=3.10"
+license = "MPL-2.0"
+authors = [
+  { name = "Pleiades Solutions" },
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = [
+  "filelock>=3.13,<4",
+  "keyring>=24,<27",
+  "platformdirs>=4,<5",
+  "requests>=2.31,<3",
+]
+
+[project.optional-dependencies]
+astropy = [
+  "astropy>=6",
+]
+jupyter = [
+  "astropy>=6",
+  "ipython>=8",
+  "jupyter-server>=2",
+]
+carta = [
+  "carta>=1.3,<2",
+]
+all = [
+  "astropy>=6",
+  "carta>=1.3,<2",
+  "ipython>=8",
+  "jupyter-server>=2",
+]
+
+[project.scripts]
+astronomy-cloud = "astronomy_cloud.cli:main"
+astronomy-cloud-ds9 = "astronomy_cloud.integrations.ds9:main"
+astronomy-cloud-carta = "astronomy_cloud.integrations.carta:main"
+astronomy-cloud-siril = "astronomy_cloud.integrations.siril:main"
+astronomy-cloud-pixinsight = "astronomy_cloud.integrations.pixinsight:main"
+
+[project.urls]
+Homepage = "https://cloud.astronomy.store"
+Repository = "https://github.com/Pleiades-Solutions/astronomy-cloud-connectors"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/pyproject.toml",
+  "/src/astronomy_cloud",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/astronomy_cloud"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"src/astronomy_cloud/assets/jupyter/jupyter_server_config.d/astronomy_cloud.json" = "etc/jupyter/jupyter_server_config.d/astronomy_cloud.json"

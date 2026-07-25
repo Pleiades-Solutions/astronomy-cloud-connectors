@@ -360,6 +360,13 @@ internal static class SyncCommand
             "SYNC_AGENT" => ConnectorConnectionType.SyncAgent,
             "CLI" => ConnectorConnectionType.Cli,
             "DOCKER" => ConnectorConnectionType.Docker,
+            "PYTHON_PACKAGE" => ConnectorConnectionType.PythonPackage,
+            "ASTROPY_PACKAGE" => ConnectorConnectionType.AstropyPackage,
+            "JUPYTER_EXTENSION" => ConnectorConnectionType.JupyterExtension,
+            "DS9_PLUGIN" => ConnectorConnectionType.Ds9Plugin,
+            "CARTA_PLUGIN" => ConnectorConnectionType.CartaPlugin,
+            "SIRIL_PLUGIN" => ConnectorConnectionType.SirilPlugin,
+            "PIXINSIGHT_PLUGIN" => ConnectorConnectionType.PixInsightPlugin,
             _ => throw new ArgumentException("Unsupported connection type."),
         };
 
@@ -422,7 +429,9 @@ internal static class SyncCommand
 
               configure [--base-url URL] [--name NAME] [--bandwidth-mbps N]
                         [--stability-seconds N] [--scan-minutes N] [--workers N]
-                        [--connection-type SYNC_AGENT|CLI|DOCKER]
+                        [--connection-type SYNC_AGENT|CLI|DOCKER|PYTHON_PACKAGE|
+                                           ASTROPY_PACKAGE|JUPYTER_EXTENSION|DS9_PLUGIN|
+                                           CARTA_PLUGIN|SIRIL_PLUGIN|PIXINSIGHT_PLUGIN]
                         [--update-manifest HTTPS_URL] [--update-public-key-file PATH]
               connect [--no-browser]
               disconnect
