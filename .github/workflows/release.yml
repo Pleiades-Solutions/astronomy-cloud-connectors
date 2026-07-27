@@ -387,6 +387,9 @@ jobs:
     needs: prepare
     runs-on: windows-2022
     environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -450,36 +453,6 @@ jobs:
               throw "The packaged setup version does not match the release."
           }
 
-      - name: Import Authenticode certificate
-        id: windows-certificate
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
-          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -or
-              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
-              throw "Trusted Windows signing certificate secrets are required."
-          }
-          $pfxPath = Join-Path $env:RUNNER_TEMP "windows-code-signing.pfx"
-          [IO.File]::WriteAllBytes(
-              $pfxPath,
-              [Convert]::FromBase64String(
-                  $env:WINDOWS_SIGNING_CERTIFICATE_BASE64))
-          $password = ConvertTo-SecureString `
-              $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD `
-              -AsPlainText `
-              -Force
-          $certificate = Import-PfxCertificate `
-              -FilePath $pfxPath `
-              -CertStoreLocation "Cert:\CurrentUser\My" `
-              -Password $password
-          if (-not $certificate -or -not $certificate.HasPrivateKey) {
-              throw "The Authenticode certificate could not be imported."
-          }
-          "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
-          "pfx=$pfxPath" >> $env:GITHUB_OUTPUT
-
       - name: Publish Windows applications
         shell: pwsh
         working-directory: ${{ steps.paths.outputs.dotnet }}
@@ -490,22 +463,125 @@ jobs:
         run: |
           ./publish-all.ps1 -Version "${{ needs.prepare.outputs.version }}"
 
-      - name: Build and sign N.I.N.A. package and MSI
+      - name: Prepare Windows files for Artifact Signing
+        id: windows-signing-files
         shell: pwsh
         working-directory: ${{ steps.paths.outputs.dotnet }}
-        env:
-          WINDOWS_SIGNING_CERT_SHA1: ${{ steps.windows-certificate.outputs.thumbprint }}
-          SETUP_EXECUTABLE: ${{ runner.temp }}/setup/astronomy-cloud-setup.exe
         run: |
           $version = "${{ needs.prepare.outputs.version }}"
           $ninaVersion = "$version.0"
           $ninaFile = "AstronomyCloud.NinaPlugin-$ninaVersion.zip"
           ./packaging/package-nina-plugin.ps1 `
               -Version $ninaVersion `
-              -PackageUrl "${{ needs.prepare.outputs.base_url }}/$ninaFile"
+              -PackageUrl "${{ needs.prepare.outputs.base_url }}/$ninaFile" `
+              -AllowUnsignedLocal
+          $signingDirectory = "artifacts/windows-signing"
+          New-Item `
+              -ItemType Directory `
+              -Path $signingDirectory `
+              -Force |
+              Out-Null
+          $setup = Join-Path `
+              $signingDirectory `
+              "astronomy-cloud-setup.exe"
+          Copy-Item `
+              "${{ runner.temp }}/setup/astronomy-cloud-setup.exe" `
+              $setup `
+              -Force
+          $catalog = Join-Path `
+              (Get-Location).Path `
+              "artifact-signing-files.txt"
+          $files = @(
+              (Resolve-Path "artifacts/win-x64/cli/astronomy-cloud-sync.exe").Path
+              (Resolve-Path "artifacts/win-x64/gui/AstronomyCloud.Sync.exe").Path
+              (Resolve-Path $setup).Path
+          )
+          $files += Get-ChildItem `
+              "artifacts/nina/publish" `
+              -Filter "AstronomyCloud.*.dll" `
+              -File `
+              -Recurse |
+              Select-Object -ExpandProperty FullName
+          if ($files.Count -lt 5) {
+              throw "The complete Windows signing payload was not produced."
+          }
+          $catalogDirectory = Split-Path $catalog -Parent
+          $relativeFiles = $files |
+              Sort-Object -Unique |
+              ForEach-Object {
+                  [IO.Path]::GetRelativePath($catalogDirectory, $_)
+              }
+          [IO.File]::WriteAllLines(
+              $catalog,
+              $relativeFiles,
+              [Text.UTF8Encoding]::new($false))
+          "catalog=$catalog" >> $env:GITHUB_OUTPUT
+          "setup=$((Resolve-Path $setup).Path)" >> $env:GITHUB_OUTPUT
+
+      - name: Authenticate to Azure with GitHub OIDC
+        uses: azure/login@1384c340ab2dda50fed2bee3041d1d87018aa5e8 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows applications and N.I.N.A. assemblies
+        uses: azure/artifact-signing-action@c0ae2c1d0c1847ab81ac0ab8521bee597cfedd30 # v2
+        with:
+          endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}
+          files-catalog: ${{ steps.windows-signing-files.outputs.catalog }}
+          file-digest: SHA256
+          timestamp-digest: SHA256
+          description: Astronomy Cloud Connectors
+          description-url: https://cloud.astronomy.store/
+
+      - name: Package signed N.I.N.A. plugin and prepare MSI
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          SETUP_EXECUTABLE: ${{ steps.windows-signing-files.outputs.setup }}
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $ninaVersion = "$version.0"
+          $ninaFile = "AstronomyCloud.NinaPlugin-$ninaVersion.zip"
+          ./packaging/package-nina-plugin.ps1 `
+              -Version $ninaVersion `
+              -PackageUrl "${{ needs.prepare.outputs.base_url }}/$ninaFile" `
+              -SkipBuild `
+              -VerifyExistingSignatures
+          Remove-Item `
+              "artifacts/nina/*-unsigned-local*" `
+              -Force `
+              -ErrorAction SilentlyContinue
           ./packaging/package-windows.ps1 `
               -Version $version `
-              -SetupExecutablePath $env:SETUP_EXECUTABLE
+              -SetupExecutablePath $env:SETUP_EXECUTABLE `
+              -VerifyExistingSignatures
+
+      - name: Sign Windows MSI
+        uses: azure/artifact-signing-action@c0ae2c1d0c1847ab81ac0ab8521bee597cfedd30 # v2
+        with:
+          endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}
+          files: ${{ steps.paths.outputs.dotnet }}/artifacts/installers/astronomy-cloud-sync-${{ needs.prepare.outputs.version }}-win-x64.msi
+          file-digest: SHA256
+          timestamp-digest: SHA256
+          description: Astronomy Cloud Sync
+          description-url: https://cloud.astronomy.store/
+
+      - name: Verify and collect signed Windows release
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $ninaVersion = "$version.0"
+          $ninaFile = "AstronomyCloud.NinaPlugin-$ninaVersion.zip"
+          ./packaging/package-windows.ps1 `
+              -Version $version `
+              -FinalizeExternalMsi
           $releaseDirectory = "artifacts/release-windows"
           New-Item -ItemType Directory -Path $releaseDirectory -Force |
               Out-Null
@@ -519,18 +595,15 @@ jobs:
               "artifacts/nina/manifest.json" `
               "$releaseDirectory/nina-plugin-manifest.json"
 
-      - name: Remove Authenticode certificate
+      - name: Remove temporary Windows signing inputs
         if: always()
         shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
         run: |
-          if ("${{ steps.windows-certificate.outputs.thumbprint }}") {
-              Remove-Item `
-                  "Cert:\CurrentUser\My\${{ steps.windows-certificate.outputs.thumbprint }}" `
-                  -Force `
-                  -ErrorAction SilentlyContinue
-          }
           Remove-Item `
-              (Join-Path $env:RUNNER_TEMP "windows-code-signing.pfx") `
+              "artifact-signing-files.txt", `
+              "artifacts/windows-signing" `
+              -Recurse `
               -Force `
               -ErrorAction SilentlyContinue
 
