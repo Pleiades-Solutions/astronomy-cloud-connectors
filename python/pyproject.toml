@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "astronomy-cloud"
-version = "0.1.1"
+version = "0.2.0"
 description = "Official Python connector for additive Astronomy Cloud imports"
 requires-python = ">=3.10"
 license = "MPL-2.0"
@@ -30,7 +30,9 @@ dependencies = [
   "filelock>=3.13,<4",
   "keyring>=24,<27",
   "platformdirs>=4,<5",
+  "pywin32-ctypes>=0.2; sys_platform == 'win32'",
   "requests>=2.31,<3",
+  "secretstorage>=3.2; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]
@@ -42,6 +44,9 @@ jupyter = [
   "ipython>=8",
   "jupyter-server>=2",
 ]
+standalone = [
+  "pyinstaller>=6.11,<7",
+]
 all = [
   "astropy>=6",
   "ipython>=8",
@@ -50,6 +55,7 @@ all = [
 
 [project.scripts]
 astronomy-cloud = "astronomy_cloud.cli:main"
+astronomy-cloud-setup = "astronomy_cloud.installer:main"
 astronomy-cloud-ds9 = "astronomy_cloud.integrations.ds9:main"
 astronomy-cloud-carta = "astronomy_cloud.integrations.carta:main"
 astronomy-cloud-siril = "astronomy_cloud.integrations.siril:main"
@@ -61,8 +67,10 @@ Repository = "https://github.com/Pleiades-Solutions/astronomy-cloud-connectors"
 
 [tool.hatch.build.targets.sdist]
 include = [
+  "/astronomy-cloud-setup.spec",
   "/pyproject.toml",
   "/src/astronomy_cloud",
+  "/src/astronomy_cloud_setup.py",
 ]
 
 [tool.hatch.build.targets.wheel]

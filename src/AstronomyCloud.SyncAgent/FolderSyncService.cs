@@ -186,7 +186,7 @@ public sealed class FolderSyncService : IAsyncDisposable
                 {
                     current = new FileInfo(pair.Key);
                     if (!current.Exists
-                        || SyncRootValidator.IsSymbolicLink(current)
+                        || SyncRootValidator.PathUsesSymbolicLink(current.FullName)
                         || !FolderPreviewScanner.IsEligible(
                             current,
                             CapabilitiesFor(observed.Root)))
@@ -325,7 +325,7 @@ public sealed class FolderSyncService : IAsyncDisposable
             if (!FolderPreviewScanner.IsEligible(
                     file,
                     CapabilitiesFor(root))
-                || SyncRootValidator.IsSymbolicLink(file))
+                || SyncRootValidator.PathUsesSymbolicLink(fullPath))
             {
                 return;
             }
@@ -376,6 +376,11 @@ public sealed class FolderSyncService : IAsyncDisposable
         FileInfo file,
         CancellationToken cancellationToken)
     {
+        if (SyncRootValidator.PathUsesSymbolicLink(file.FullName))
+        {
+            return;
+        }
+
         var metadata = await AstroMetadataReader.ReadAsync(
             file.FullName,
             ready.RelativePath,

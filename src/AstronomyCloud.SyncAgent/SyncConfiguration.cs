@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 using AstronomyCloud.ConnectorCore;
 
@@ -40,11 +41,51 @@ public sealed record SyncAgentConfiguration
 
     public TimeSpan ReconciliationInterval { get; init; } = TimeSpan.FromMinutes(5);
 
-    public Uri? UpdateManifestUri { get; init; }
+    public Uri? UpdateManifestUri { get; init; } = SyncReleaseDefaults.UpdateManifestUri;
 
-    public string? UpdatePublicKeyPem { get; init; }
+    public string? UpdatePublicKeyPem { get; init; } = SyncReleaseDefaults.UpdatePublicKeyPem;
 
     public IReadOnlyList<SyncRootConfiguration> Roots { get; init; } = [];
+}
+
+internal static class SyncReleaseDefaults
+{
+    private const string PublicKeyResourceName =
+        "AstronomyCloud.SyncAgent.connector-update-public-key.pem";
+
+    public static Uri UpdateManifestUri { get; } = ReadUpdateManifestUri();
+
+    public static string? UpdatePublicKeyPem { get; } = ReadEmbeddedPublicKey();
+
+    private static Uri ReadUpdateManifestUri()
+    {
+        var value = typeof(SyncReleaseDefaults).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(metadata =>
+                metadata.Key.Equals(
+                    "ConnectorUpdateManifestUrl",
+                    StringComparison.Ordinal))
+            ?.Value;
+        return Uri.TryCreate(value, UriKind.Absolute, out var configured)
+            && configured.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                ? configured
+                : new Uri(
+                    "https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/latest/download/update-manifest.json");
+    }
+
+    private static string? ReadEmbeddedPublicKey()
+    {
+        using var stream = typeof(SyncReleaseDefaults).Assembly.GetManifestResourceStream(
+            PublicKeyResourceName);
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream);
+        var value = reader.ReadToEnd().Trim();
+        return value.Length == 0 ? null : value;
+    }
 }
 
 internal static class SyncExtensionFilters

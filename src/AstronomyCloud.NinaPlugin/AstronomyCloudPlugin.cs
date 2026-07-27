@@ -32,6 +32,7 @@ public sealed class AstronomyCloudPlugin :
     private const string EnabledSetting = "Enabled";
     private const string PausedSetting = "Paused";
     private const string BandwidthSetting = "BandwidthLimitMbps";
+    private const string AutomaticPairingOfferedSetting = "AutomaticPairingOffered";
     private static readonly TimeSpan FinalQueueFlushTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ImportCapabilitiesRefreshInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ImportCapabilitiesRequestTimeout = TimeSpan.FromSeconds(10);
@@ -62,8 +63,8 @@ public sealed class AstronomyCloudPlugin :
     private bool teardownStarted;
     private bool isConnected;
     private bool isConnecting;
-    private string connectionStatusText = "Initializing Astronomy Cloud…";
-    private string runtimeStatusText = "The local queue is initializing.";
+    private string connectionStatusText = NinaPluginText.Initializing;
+    private string runtimeStatusText = NinaPluginText.QueueInitializing;
     private string deviceCode = string.Empty;
     private string verificationUri = string.Empty;
     private string? verificationUriComplete;
@@ -128,7 +129,7 @@ public sealed class AstronomyCloudPlugin :
             var normalized = value?.Trim().TrimEnd('/') ?? string.Empty;
             if (!TryGetHttpUri(normalized, out _))
             {
-                LastError = "Enter a valid HTTP or HTTPS Astronomy Cloud service URL.";
+                LastError = NinaPluginText.InvalidServiceUrl;
                 RaisePropertyChanged();
                 return;
             }
@@ -143,7 +144,7 @@ public sealed class AstronomyCloudPlugin :
                         StringComparison.OrdinalIgnoreCase)
                     .Equals(0))
             {
-                LastError = "Disconnect before changing the Astronomy Cloud service URL.";
+                LastError = NinaPluginText.DisconnectBeforeChangingUrl;
                 RaisePropertyChanged();
                 return;
             }
@@ -163,9 +164,9 @@ public sealed class AstronomyCloudPlugin :
             RaisePropertyChanged();
             RuntimeStatusText = value
                 ? IsPaused
-                    ? "New captures are queued locally; network uploads are paused."
-                    : "New captures are queued and uploaded in the background."
-                : "New captures are not queued. Existing imports are preserved.";
+                    ? NinaPluginText.CapturesQueuedUploadsPaused
+                    : NinaPluginText.CapturesQueuedAndUploaded
+                : NinaPluginText.CaptureQueueDisabled;
         }
     }
 
@@ -190,8 +191,7 @@ public sealed class AstronomyCloudPlugin :
             RaisePropertyChanged();
             if (initialized)
             {
-                RuntimeStatusText =
-                    "The bandwidth limit will apply after N.I.N.A. restarts or the service URL changes.";
+                RuntimeStatusText = NinaPluginText.BandwidthAppliesAfterRestart;
             }
         }
     }
@@ -312,6 +312,8 @@ public sealed class AstronomyCloudPlugin :
             var hasCredentials = await activeRuntime.Client
                 .HasCredentialsAsync(lifetimeCancellation.Token)
                 .ConfigureAwait(false);
+            var shouldOfferAutomaticPairing = !hasCredentials
+                && !settings.GetValueBoolean(AutomaticPairingOfferedSetting, false);
             var initiallyPaused = IsPaused;
             if (initiallyPaused)
             {
@@ -329,11 +331,11 @@ public sealed class AstronomyCloudPlugin :
                 {
                     IsConnected = hasCredentials;
                     ConnectionStatusText = hasCredentials
-                        ? "Connected to Astronomy Cloud."
-                        : "Not connected. Pair this N.I.N.A. installation in your browser.";
+                        ? NinaPluginText.Connected
+                        : NinaPluginText.NotConnected;
                     RuntimeStatusText = initiallyPaused
-                        ? "New captures are queued locally; network uploads are paused."
-                        : "The durable upload queue is ready.";
+                        ? NinaPluginText.CapturesQueuedUploadsPaused
+                        : NinaPluginText.QueueReady;
                     RefreshCommandStates();
                 });
             imageListener.Start();
@@ -341,6 +343,20 @@ public sealed class AstronomyCloudPlugin :
             await RefreshStatusAsync(lifetimeCancellation.Token).ConfigureAwait(false);
             Logger.Info("[Astronomy Cloud] N.I.N.A. plugin initialized.");
             await base.Initialize().ConfigureAwait(false);
+            if (shouldOfferAutomaticPairing)
+            {
+                OnUi(
+                    () =>
+                    {
+                        if (!teardownStarted && !IsConnected && !IsConnecting)
+                        {
+                            settings.SetValueBoolean(
+                                AutomaticPairingOfferedSetting,
+                                true);
+                            _ = RunTrackedPairingAsync();
+                        }
+                    });
+            }
         }
         catch (Exception exception)
         {
@@ -349,9 +365,8 @@ public sealed class AstronomyCloudPlugin :
             OnUi(
                 () =>
                 {
-                    ConnectionStatusText = "Astronomy Cloud could not initialize.";
-                    LastError =
-                        "The local Astronomy Cloud queue could not be opened. Restart N.I.N.A. and try again.";
+                    ConnectionStatusText = NinaPluginText.InitializationFailed;
+                    LastError = NinaPluginText.QueueOpenFailed;
                 });
         }
     }
@@ -464,7 +479,7 @@ public sealed class AstronomyCloudPlugin :
     {
         IsConnecting = true;
         LastError = string.Empty;
-        ConnectionStatusText = "Requesting a secure device code…";
+        ConnectionStatusText = NinaPluginText.RequestingDeviceCode;
         authorizationCancellation?.Cancel();
         authorizationCancellation?.Dispose();
         authorizationCancellation = CancellationTokenSource.CreateLinkedTokenSource(
@@ -487,8 +502,7 @@ public sealed class AstronomyCloudPlugin :
                     verificationUriComplete =
                         flow.Authorization.VerificationUriComplete ?? flow.Authorization.VerificationUri;
                     openVerificationPageCommand.RaiseCanExecuteChanged();
-                    ConnectionStatusText =
-                        "Approve this N.I.N.A. installation in your browser. Waiting for authorization…";
+                    ConnectionStatusText = NinaPluginText.WaitingForApproval;
                     OpenVerificationPage();
                 });
 
@@ -510,10 +524,10 @@ public sealed class AstronomyCloudPlugin :
                     DeviceCode = string.Empty;
                     VerificationUri = string.Empty;
                     verificationUriComplete = null;
-                    ConnectionStatusText = "Connected to Astronomy Cloud.";
+                    ConnectionStatusText = NinaPluginText.Connected;
                     RuntimeStatusText = IsPaused
-                        ? "New captures are queued locally; network uploads are paused."
-                        : "Queued captures upload automatically in the background.";
+                        ? NinaPluginText.CapturesQueuedUploadsPaused
+                        : NinaPluginText.QueuedCapturesUploadAutomatically;
                 });
         }
         catch (OperationCanceledException) when (
@@ -525,7 +539,7 @@ public sealed class AstronomyCloudPlugin :
                     DeviceCode = string.Empty;
                     VerificationUri = string.Empty;
                     verificationUriComplete = null;
-                    ConnectionStatusText = "Astronomy Cloud pairing was cancelled.";
+                    ConnectionStatusText = NinaPluginText.PairingCancelled;
                 });
         }
         catch (Exception exception)
@@ -539,7 +553,7 @@ public sealed class AstronomyCloudPlugin :
                     DeviceCode = string.Empty;
                     VerificationUri = string.Empty;
                     verificationUriComplete = null;
-                    ConnectionStatusText = "Astronomy Cloud pairing was not completed.";
+                    ConnectionStatusText = NinaPluginText.PairingNotCompleted;
                     LastError = FriendlyConnectionError(exception);
                 });
         }
@@ -596,9 +610,8 @@ public sealed class AstronomyCloudPlugin :
                 () =>
                 {
                     IsConnected = false;
-                    ConnectionStatusText = "Disconnected. The local queue is preserved.";
-                    RuntimeStatusText =
-                        "New captures remain queued locally and will upload after the next connection.";
+                    ConnectionStatusText = NinaPluginText.DisconnectedQueuePreserved;
+                    RuntimeStatusText = NinaPluginText.CapturesWaitForNextConnection;
                 });
         }
         catch (Exception exception)
@@ -607,8 +620,7 @@ public sealed class AstronomyCloudPlugin :
                 $"[Astronomy Cloud] Disconnect failed ({exception.GetType().Name}).");
             OnUi(
                 () =>
-                    LastError =
-                        "Astronomy Cloud could not be disconnected cleanly. Restart N.I.N.A. before reconnecting.");
+                    LastError = NinaPluginText.DisconnectFailed);
         }
     }
 
@@ -633,8 +645,7 @@ public sealed class AstronomyCloudPlugin :
                 () =>
                 {
                     IsPaused = true;
-                    RuntimeStatusText =
-                        "New captures are queued locally; network uploads are paused.";
+                    RuntimeStatusText = NinaPluginText.CapturesQueuedUploadsPaused;
                 });
             await RefreshStatusAsync(lifetimeCancellation.Token).ConfigureAwait(false);
         }
@@ -642,7 +653,7 @@ public sealed class AstronomyCloudPlugin :
         {
             Logger.Warning(
                 $"[Astronomy Cloud] Pause failed ({exception.GetType().Name}).");
-            OnUi(() => LastError = "The Astronomy Cloud upload queue could not be paused.");
+            OnUi(() => LastError = NinaPluginText.PauseFailed);
         }
     }
 
@@ -672,8 +683,8 @@ public sealed class AstronomyCloudPlugin :
                 {
                     IsPaused = false;
                     RuntimeStatusText = IsConnected
-                        ? "Queued captures upload automatically in the background."
-                        : "Uploads will resume after Astronomy Cloud is connected.";
+                        ? NinaPluginText.QueuedCapturesUploadAutomatically
+                        : NinaPluginText.UploadsResumeAfterConnection;
                 });
             await RefreshStatusAsync(lifetimeCancellation.Token).ConfigureAwait(false);
         }
@@ -681,7 +692,7 @@ public sealed class AstronomyCloudPlugin :
         {
             Logger.Warning(
                 $"[Astronomy Cloud] Resume failed ({exception.GetType().Name}).");
-            OnUi(() => LastError = "The Astronomy Cloud upload queue could not be resumed.");
+            OnUi(() => LastError = NinaPluginText.ResumeFailed);
         }
     }
 
@@ -797,8 +808,7 @@ public sealed class AstronomyCloudPlugin :
                 });
             OnUi(
                 () =>
-                    LastError =
-                        $"Astronomy Cloud does not currently accept .{extension} captures.");
+                    LastError = NinaPluginText.UnsupportedExtension(extension));
             return false;
         }
 
@@ -815,8 +825,7 @@ public sealed class AstronomyCloudPlugin :
                 });
             OnUi(
                 () =>
-                    LastError =
-                        "This capture exceeds the current Astronomy Cloud file-size limit.");
+                    LastError = NinaPluginText.CaptureTooLarge);
             return false;
         }
 
@@ -973,7 +982,7 @@ public sealed class AstronomyCloudPlugin :
     {
         var displayName = transferNames.TryGetValue(progress.TransferId, out var name)
             ? name
-            : "Queued capture";
+            : NinaPluginText.QueuedCapture;
         OnUi(
             () =>
             {
@@ -986,20 +995,20 @@ public sealed class AstronomyCloudPlugin :
                         100);
                 RuntimeStatusText = progress.State switch
                 {
-                    TransferState.Hashing => "Verifying the capture checksum…",
-                    TransferState.Preparing => "Preparing the Astronomy Cloud import…",
-                    TransferState.Uploading => "Uploading a capture…",
-                    TransferState.Finalizing => "Finalizing the Astronomy Cloud asset…",
-                    TransferState.Completed => "Capture imported successfully.",
-                    TransferState.Retry => "Transfer interrupted; it will resume automatically.",
-                    TransferState.Failed => "A capture needs attention.",
-                    TransferState.Superseded => "The changed capture was queued as a new revision.",
+                    TransferState.Hashing => NinaPluginText.VerifyingChecksum,
+                    TransferState.Preparing => NinaPluginText.PreparingImport,
+                    TransferState.Uploading => NinaPluginText.UploadingCapture,
+                    TransferState.Finalizing => NinaPluginText.FinalizingAsset,
+                    TransferState.Completed => NinaPluginText.CaptureImported,
+                    TransferState.Retry => NinaPluginText.TransferWillResume,
+                    TransferState.Failed => NinaPluginText.CaptureNeedsAttention,
+                    TransferState.Superseded => NinaPluginText.ChangedCaptureQueued,
                     _ => RuntimeStatusText
                 };
                 if (progress.State == TransferState.Failed)
                 {
-                    LastError =
-                        $"A queued capture failed ({progress.ErrorCode ?? "UNEXPECTED_ERROR"}).";
+                    LastError = NinaPluginText.QueuedCaptureFailed(
+                        progress.ErrorCode ?? "UNEXPECTED_ERROR");
                 }
             });
         if (progress.State is TransferState.Completed
@@ -1047,7 +1056,7 @@ public sealed class AstronomyCloudPlugin :
         {
             Logger.Warning(
                 $"[Astronomy Cloud] Approval page could not open ({exception.GetType().Name}).");
-            LastError = "Open the displayed approval URL in your browser.";
+            LastError = NinaPluginText.OpenApprovalUrl;
         }
     }
 
@@ -1117,16 +1126,16 @@ public sealed class AstronomyCloudPlugin :
             CloudApiException cloud when cloud.Code is "expired_token"
                 or "DEVICE_CODE_EXPIRED"
                 or "DEVICE_AUTHORIZATION_EXPIRED" =>
-                "The approval code expired. Select Connect to request a new one.",
+                NinaPluginText.ApprovalCodeExpired,
             CloudApiException cloud when cloud.Code is "access_denied"
                 or "DEVICE_AUTHORIZATION_UNAVAILABLE" =>
-                "The Astronomy Cloud authorization was declined.",
+                NinaPluginText.AuthorizationDeclined,
             CloudApiException =>
-                "Astronomy Cloud rejected the pairing request. Verify your account and try again.",
+                NinaPluginText.PairingRejected,
             HttpRequestException or TimeoutException =>
-                "Astronomy Cloud is unreachable. Check the network and service URL, then try again.",
+                NinaPluginText.CloudUnreachable,
             _ =>
-                "Astronomy Cloud pairing failed. Try again or restart N.I.N.A."
+                NinaPluginText.PairingFailed
         };
 
     private bool SetField<T>(

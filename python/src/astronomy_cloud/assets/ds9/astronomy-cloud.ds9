@@ -1,4 +1,4 @@
 Astronomy Cloud: Send active file
 *
 menu
-astronomy-cloud-ds9 --xpa "$xpa" |& $text
+__ASTRONOMY_CLOUD_SETUP_EXECUTABLE__ --run-integration ds9 --xpa "$xpa" |& $text

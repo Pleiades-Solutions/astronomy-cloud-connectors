@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$ExecutablePath
+    [string]$ExecutablePath,
+    [switch]$DoNotStart
 )
 
 $ErrorActionPreference = "Stop"
-$resolved = (Resolve-Path $ExecutablePath).Path
+$resolved = (Resolve-Path -LiteralPath $ExecutablePath).Path
 $taskName = "Astronomy Cloud Sync"
 $stateDirectory = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AstronomyCloud\Sync"
 $configurationPath = Join-Path $stateDirectory "configuration.json"
@@ -35,4 +36,7 @@ Register-ScheduledTask `
     -Principal $principal `
     -Settings $settings `
     -Force | Out-Null
-Start-ScheduledTask -TaskName $taskName
+Enable-ScheduledTask -TaskName $taskName | Out-Null
+if (-not $DoNotStart) {
+    Start-ScheduledTask -TaskName $taskName
+}

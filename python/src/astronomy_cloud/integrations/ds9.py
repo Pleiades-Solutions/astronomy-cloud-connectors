@@ -5,10 +5,11 @@ import hashlib
 import os
 import subprocess
 import sys
-import tempfile
 from importlib import resources
 from pathlib import Path
 from typing import Mapping, Protocol
+
+from .._integration_assets import install_asset
 
 
 SOURCE_TYPE = CONNECTION_TYPE = "DS9_PLUGIN"
@@ -107,12 +108,8 @@ def current_file(access_point: str = "ds9", *, timeout: float = 10) -> Path:
     candidate = value
     while candidate:
         path = Path(candidate).expanduser()
-        try:
-            resolved = path.resolve(strict=True)
-        except OSError:
-            resolved = None
-        if resolved is not None and resolved.is_file():
-            return resolved
+        if path.is_file():
+            return path
 
         if candidate.endswith("]") and "[" in candidate:
             candidate = candidate[: candidate.rfind("[")]
@@ -124,33 +121,23 @@ def current_file(access_point: str = "ds9", *, timeout: float = 10) -> Path:
     )
 
 
-def install_analysis_menu(destination: str | os.PathLike[str] | None = None) -> None:
+def install_analysis_menu(
+    destination: str | os.PathLike[str] | None = None,
+    *,
+    setup_executable: str | os.PathLike[str] | None = None,
+) -> None:
     target = (
         Path(destination).expanduser()
         if destination is not None
         else Path.home() / "bin" / "astronomy-cloud.ds9"
     )
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-    menu = _analysis_resource().read_bytes()
-    temporary_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            dir=target.parent, prefix=".astronomy-cloud-", delete=False
-        ) as temporary:
-            temporary.write(menu)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-            temporary_name = temporary.name
-        os.chmod(temporary_name, 0o644)
-        os.replace(temporary_name, target)
-        temporary_name = None
-    finally:
-        if temporary_name is not None:
-            try:
-                os.unlink(temporary_name)
-            except FileNotFoundError:
-                pass
+    install_asset(
+        target,
+        _ANALYSIS_RESOURCE,
+        setup_executable=setup_executable,
+        syntax="shell",
+        mode=0o644,
+    )
 
 
 def load_analysis_menu(access_point: str = "ds9", *, timeout: float = 10) -> None:
@@ -223,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         path = (
-            Path(args.path).expanduser().resolve(strict=True)
+            Path(args.path).expanduser()
             if args.path is not None
             else current_file(args.xpa)
         )

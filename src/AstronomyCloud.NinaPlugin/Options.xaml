@@ -1,37 +1,38 @@
 <ResourceDictionary
     x:Class="AstronomyCloud.NinaPlugin.Options"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:AstronomyCloud.NinaPlugin">
     <DataTemplate x:Key="Astronomy Cloud_Options">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="12" MaxWidth="760">
                 <TextBlock
                     FontSize="20"
                     FontWeight="SemiBold"
-                    Text="Astronomy Cloud" />
+                    Text="{x:Static local:NinaPluginText.Title}" />
                 <TextBlock
                     Margin="0,4,0,16"
-                    Text="Every completed capture is persisted locally, then uploaded in the background without blocking your sequence."
+                    Text="{x:Static local:NinaPluginText.Intro}"
                     TextWrapping="Wrap" />
 
-                <GroupBox Header="Connection" Margin="0,0,0,12">
+                <GroupBox Header="{x:Static local:NinaPluginText.Connection}" Margin="0,0,0,12">
                     <StackPanel Margin="10">
                         <TextBlock Text="{Binding ConnectionStatusText}" TextWrapping="Wrap" />
                         <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
                             <Button
                                 Command="{Binding ConnectCommand}"
-                                Content="Connect Astronomy Cloud"
+                                Content="{x:Static local:NinaPluginText.Connect}"
                                 MinWidth="170"
                                 Padding="10,5" />
                             <Button
                                 Command="{Binding DisconnectCommand}"
-                                Content="Disconnect"
+                                Content="{x:Static local:NinaPluginText.Disconnect}"
                                 Margin="8,0,0,0"
                                 MinWidth="100"
                                 Padding="10,5" />
                             <Button
                                 Command="{Binding OpenVerificationPageCommand}"
-                                Content="Open approval page"
+                                Content="{x:Static local:NinaPluginText.OpenApprovalPage}"
                                 Margin="8,0,0,0"
                                 MinWidth="130"
                                 Padding="10,5" />
@@ -41,7 +42,9 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontWeight="SemiBold" Text="Device code:" />
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Static local:NinaPluginText.DeviceCode}" />
                             <TextBlock
                                 Grid.Column="1"
                                 Margin="8,0,0,0"
@@ -55,21 +58,21 @@
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="Automatic import" Margin="0,0,0,12">
+                <GroupBox Header="{x:Static local:NinaPluginText.AutomaticImport}" Margin="0,0,0,12">
                     <StackPanel Margin="10">
                         <CheckBox
-                            Content="Queue newly saved N.I.N.A. captures"
+                            Content="{x:Static local:NinaPluginText.QueueNewCaptures}"
                             IsChecked="{Binding IsEnabled}"
-                            ToolTip="Disabling this setting never removes already queued or uploaded files." />
+                            ToolTip="{x:Static local:NinaPluginText.DisableImportHelp}" />
                         <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
                             <Button
                                 Command="{Binding PauseCommand}"
-                                Content="Pause uploads"
+                                Content="{x:Static local:NinaPluginText.PauseUploads}"
                                 MinWidth="110"
                                 Padding="10,5" />
                             <Button
                                 Command="{Binding ResumeCommand}"
-                                Content="Resume"
+                                Content="{x:Static local:NinaPluginText.Resume}"
                                 Margin="8,0,0,0"
                                 MinWidth="90"
                                 Padding="10,5" />
@@ -78,7 +81,7 @@
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="Queue" Margin="0,0,0,12">
+                <GroupBox Header="{x:Static local:NinaPluginText.Queue}" Margin="0,0,0,12">
                     <StackPanel Margin="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -89,19 +92,19 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock FontWeight="SemiBold" Text="{Binding PendingCount}" />
-                                <TextBlock Text="Pending" />
+                                <TextBlock Text="{x:Static local:NinaPluginText.Pending}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
                                 <TextBlock FontWeight="SemiBold" Text="{Binding ActiveCount}" />
-                                <TextBlock Text="Uploading" />
+                                <TextBlock Text="{x:Static local:NinaPluginText.Uploading}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock FontWeight="SemiBold" Text="{Binding CompletedCount}" />
-                                <TextBlock Text="Completed" />
+                                <TextBlock Text="{x:Static local:NinaPluginText.Completed}" />
                             </StackPanel>
                             <StackPanel Grid.Column="3">
                                 <TextBlock FontWeight="SemiBold" Text="{Binding FailedCount}" />
-                                <TextBlock Text="Needs retry" />
+                                <TextBlock Text="{x:Static local:NinaPluginText.NeedsRetry}" />
                             </StackPanel>
                         </Grid>
                         <TextBlock
@@ -120,7 +123,7 @@
                     </StackPanel>
                 </GroupBox>
 
-                <Expander Header="Advanced">
+                <Expander Header="{x:Static local:NinaPluginText.Advanced}">
                     <Grid Margin="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -130,19 +133,24 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock Margin="0,6,12,0" Text="Service URL" />
+                        <TextBlock
+                            Margin="0,6,12,0"
+                            Text="{x:Static local:NinaPluginText.ServiceUrl}" />
                         <TextBox
                             Grid.Column="1"
                             MinWidth="360"
                             Text="{Binding ApiBaseUrl, UpdateSourceTrigger=LostFocus}" />
-                        <TextBlock Grid.Row="1" Margin="0,12,12,0" Text="Bandwidth limit (Mbps)" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Margin="0,12,12,0"
+                            Text="{x:Static local:NinaPluginText.BandwidthLimit}" />
                         <TextBox
                             Grid.Row="1"
                             Grid.Column="1"
                             Margin="0,8,0,0"
                             MaxWidth="100"
                             HorizontalAlignment="Left"
-                            ToolTip="0 means unlimited. Changes apply after N.I.N.A. restarts or the service URL changes."
+                            ToolTip="{x:Static local:NinaPluginText.BandwidthHelp}"
                             Text="{Binding BandwidthLimitMbps, UpdateSourceTrigger=LostFocus}" />
                     </Grid>
                 </Expander>

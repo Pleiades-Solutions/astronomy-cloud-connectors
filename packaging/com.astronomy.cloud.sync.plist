@@ -6,7 +6,7 @@
     <string>com.astronomy.cloud.sync</string>
     <key>ProgramArguments</key>
     <array>
-      <string>/usr/local/bin/astronomy-cloud-sync</string>
+      <string>/Applications/Astronomy Cloud Sync.app/Contents/Resources/bin/astronomy-cloud-sync</string>
       <string>service</string>
     </array>
     <key>RunAtLoad</key>

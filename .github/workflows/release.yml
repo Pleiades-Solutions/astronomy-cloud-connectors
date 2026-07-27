@@ -1,0 +1,1342 @@
+name: Release signed Astronomy Cloud connectors
+
+"on":
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Three-part connector version
+        required: true
+        default: "0.2.0"
+      publish:
+        description: Publish a signed beta release
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: astronomy-cloud-connectors-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      base_url: ${{ steps.release.outputs.base_url }}
+      update_manifest_url: ${{ steps.release.outputs.update_manifest_url }}
+      publish: ${{ steps.release.outputs.publish }}
+      sigstore_identity: ${{ steps.release.outputs.sigstore_identity }}
+      dotnet_directory: ${{ steps.paths.outputs.dotnet }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - id: paths
+        name: Resolve connector sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+          elif [[ -f "$PWD/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/dotnet"
+          elif [[ -f "$PWD/astronomy-cloud/connectors/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+          else
+            echo "The .NET connector source directory is unavailable." >&2
+            exit 1
+          fi
+          for candidate in \
+            "$(dirname "$dotnet_directory")/python" \
+            "$PWD/python" \
+            "$PWD/astronomy-cloud/connectors/python"; do
+            if [[ -f "$candidate/pyproject.toml" ]]; then
+              python_directory="$candidate"
+              break
+            fi
+          done
+          if [[ -z "${python_directory:-}" ]]; then
+            echo "The Python connector source directory is unavailable." >&2
+            exit 1
+          fi
+          {
+            echo "dotnet=$dotnet_directory"
+            echo "python=$python_directory"
+          } >> "$GITHUB_OUTPUT"
+
+      - id: release
+        name: Validate release identity
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            publish="true"
+          else
+            version="$REQUESTED_VERSION"
+            publish="$REQUESTED_PUBLISH"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The release version must contain three numeric parts." >&2
+            exit 1
+          fi
+          if [[ "$publish" == "true"
+              && "$GITHUB_REPOSITORY" != "Pleiades-Solutions/astronomy-cloud-connectors" ]]; then
+            echo "Publishing is restricted to the public connector repository." >&2
+            exit 1
+          fi
+          tag="v$version"
+          expected_tag_ref="refs/tags/$tag"
+          expected_workflow_ref="$GITHUB_REPOSITORY/.github/workflows/release.yml@$expected_tag_ref"
+          if [[ "$publish" == "true"
+              && ( "$GITHUB_REF_TYPE" != "tag"
+                   || "$GITHUB_REF" != "$expected_tag_ref"
+                   || "$GITHUB_WORKFLOW_REF" != "$expected_workflow_ref" ) ]]; then
+            echo "Publishing requires the matching signed tag workflow identity." >&2
+            exit 1
+          fi
+          base_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/download/$tag"
+          update_manifest_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/latest/download/update-manifest.json"
+          sigstore_identity="https://github.com/$GITHUB_WORKFLOW_REF"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "base_url=$base_url"
+            echo "update_manifest_url=$update_manifest_url"
+            echo "publish=$publish"
+            echo "sigstore_identity=$sigstore_identity"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify the publish commit belongs to main
+        if: steps.release.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Releases must use a commit already merged into main." >&2
+            exit 1
+          fi
+
+      - name: Validate any existing release state
+        if: steps.release.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          release="$(
+            gh release view "$TAG" \
+              --json tagName,isDraft,isPrerelease 2>/dev/null \
+              || true
+          )"
+          if [[ -z "$release" ]]; then
+            exit 0
+          fi
+          if [[ "$(jq -r '.tagName' <<< "$release")" != "$TAG"
+              || "$(jq -r '.isPrerelease' <<< "$release")" != "true" ]]; then
+            echo "An incompatible immutable release already uses $TAG." >&2
+            exit 1
+          fi
+          echo "A compatible draft or beta exists and will be verified before reuse."
+
+      - name: Verify the trusted update key
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        run: |
+          set -euo pipefail
+          fingerprint="$(
+            openssl pkey \
+              -pubin \
+              -in packaging/trust/connector-update-public-key.pem \
+              -outform DER |
+              sha256sum |
+              cut -d ' ' -f 1
+          )"
+          test "$fingerprint" = \
+            "f809edca2668f935bcf2bfb075ea78477e580b6e08b38a717a6ac8a6a39c8395"
+
+      - name: Verify synchronized connector versions
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        run: |
+          set -euo pipefail
+          python3 packaging/validate-release-version.py \
+            --version "${{ steps.release.outputs.version }}" \
+            --python-directory "${{ steps.paths.outputs.python }}"
+
+  validate:
+    if: needs.prepare.outputs.publish != 'true'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Build every desktop runtime without signing material
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+            python_directory="$PWD/python"
+          elif [[ -f "$PWD/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/dotnet"
+            python_directory="$PWD/python"
+          else
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+            python_directory="$PWD/astronomy-cloud/connectors/python"
+          fi
+          dotnet build \
+            "$dotnet_directory/AstronomyCloud.Connectors.sln" \
+            --configuration Release
+          dotnet format \
+            "$dotnet_directory/AstronomyCloud.Connectors.sln" \
+            --verify-no-changes \
+            --no-restore
+          python -m pip install "${python_directory}[standalone]"
+          pyinstaller \
+            --noconfirm \
+            --clean \
+            --workpath "$RUNNER_TEMP/pyinstaller-work" \
+            --distpath "$RUNNER_TEMP/setup" \
+            "$python_directory/astronomy-cloud-setup.spec"
+          test "$(
+            "$RUNNER_TEMP/setup/astronomy-cloud-setup" \
+              --connector-cli \
+              --version
+          )" = "${{ needs.prepare.outputs.version }}"
+          (
+            cd "$dotnet_directory"
+            VERSION="${{ needs.prepare.outputs.version }}" \
+            RIDS="win-x64 osx-x64 osx-arm64 linux-x64 linux-arm64" \
+              bash ./publish-all.sh
+          )
+
+  validate-windows-installer:
+    if: needs.prepare.outputs.publish != 'true'
+    needs: prepare
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: paths
+        name: Resolve connector sources
+        shell: pwsh
+        run: |
+          $dotnetCandidates = @(
+              (Get-Location).Path,
+              (Join-Path (Get-Location).Path "dotnet"),
+              (Join-Path (Get-Location).Path "astronomy-cloud/connectors/dotnet")
+          )
+          $dotnetDirectory = $dotnetCandidates |
+              Where-Object { Test-Path (Join-Path $_ "publish-all.ps1") } |
+              Select-Object -First 1
+          if (-not $dotnetDirectory) {
+              throw "The .NET connector source directory is unavailable."
+          }
+          $pythonCandidates = @(
+              (Join-Path (Split-Path $dotnetDirectory -Parent) "python"),
+              (Join-Path (Get-Location).Path "python"),
+              (Join-Path (Get-Location).Path "astronomy-cloud/connectors/python")
+          )
+          $pythonDirectory = $pythonCandidates |
+              Where-Object { Test-Path (Join-Path $_ "pyproject.toml") } |
+              Select-Object -First 1
+          if (-not $pythonDirectory) {
+              throw "The Python connector source directory is unavailable."
+          }
+          "dotnet=$dotnetDirectory" >> $env:GITHUB_OUTPUT
+          "python=$pythonDirectory" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the native integration setup
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.python }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[standalone]"
+          pyinstaller `
+              --noconfirm `
+              --clean `
+              --workpath "$env:RUNNER_TEMP/pyinstaller-work" `
+              --distpath "$env:RUNNER_TEMP/setup" `
+              astronomy-cloud-setup.spec
+          $setup = "$env:RUNNER_TEMP/setup/astronomy-cloud-setup.exe"
+          if (-not (Test-Path $setup)) {
+              throw "PyInstaller did not produce astronomy-cloud-setup.exe."
+          }
+          $setupVersion = & $setup --connector-cli --version
+          if ($setupVersion.Trim() -ne "${{ needs.prepare.outputs.version }}") {
+              throw "The packaged setup version does not match the release."
+          }
+
+      - name: Build, install and remove the unsigned validation MSI
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          UPDATE_MANIFEST_URL: ${{ needs.prepare.outputs.update_manifest_url }}
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          ./publish-all.ps1 `
+              -Version $version `
+              -RuntimeIdentifiers "win-x64"
+          ./packaging/package-nina-plugin.ps1 `
+              -Version "$version.0" `
+              -PackageUrl "https://example.invalid/validation.zip" `
+              -AllowUnsignedLocal
+          $ninaArchive = `
+              "artifacts/nina/AstronomyCloud.NinaPlugin-$version.0-unsigned-local.zip"
+          ./packaging/package-windows.ps1 `
+              -Version $version `
+              -NinaArchivePath $ninaArchive `
+              -SetupExecutablePath `
+                "$env:RUNNER_TEMP/setup/astronomy-cloud-setup.exe" `
+              -AllowUnsignedLocal
+          $msi = Resolve-Path `
+              "artifacts/installers/astronomy-cloud-sync-$version-win-x64-unsigned-local.msi"
+          $install = Start-Process `
+              msiexec.exe `
+              -ArgumentList @("/i", "`"$msi`"", "/qn", "/norestart") `
+              -Wait `
+              -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) {
+              throw "Unsigned MSI installation failed with $($install.ExitCode)."
+          }
+          $installRoot = Join-Path $env:ProgramFiles "Astronomy Cloud Sync"
+          try {
+              @(
+                  "AstronomyCloud.Sync.exe",
+                  "astronomy-cloud-sync.exe",
+                  "connectors/setup/astronomy-cloud-setup.exe",
+                  "connectors/setup/astronomy-cloud-setup.exe.sha256",
+                  "connectors/nina/AstronomyCloud.NinaPlugin.zip"
+              ) | ForEach-Object {
+                  if (-not (Test-Path (Join-Path $installRoot $_))) {
+                      throw "The installed MSI is missing $_."
+                  }
+              }
+              $setup = Join-Path `
+                  $installRoot `
+                  "connectors/setup/astronomy-cloud-setup.exe"
+              $expectedSetupHash = (
+                  (Get-Content "$setup.sha256" -Raw) -split "\s+"
+              )[0]
+              $actualSetupHash = (
+                  Get-FileHash $setup -Algorithm SHA256
+              ).Hash.ToLowerInvariant()
+              if ($actualSetupHash -ne $expectedSetupHash.ToLowerInvariant()) {
+                  throw "The installed setup helper checksum does not match."
+              }
+              $setupPreview = & $setup --dry-run --json |
+                  ConvertFrom-Json
+              if ($null -eq $setupPreview.results) {
+                  throw "The installed setup helper did not return a preview."
+              }
+          } finally {
+              $remove = Start-Process `
+                  msiexec.exe `
+                  -ArgumentList @("/x", "`"$msi`"", "/qn", "/norestart") `
+                  -Wait `
+                  -PassThru
+              if ($remove.ExitCode -notin @(0, 3010)) {
+                  throw "Unsigned MSI removal failed with $($remove.ExitCode)."
+              }
+          }
+
+  windows:
+    if: needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    runs-on: windows-2022
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: paths
+        name: Resolve connector sources
+        shell: pwsh
+        run: |
+          $dotnetCandidates = @(
+              (Get-Location).Path,
+              (Join-Path (Get-Location).Path "dotnet"),
+              (Join-Path (Get-Location).Path "astronomy-cloud/connectors/dotnet")
+          )
+          $dotnetDirectory = $dotnetCandidates |
+              Where-Object { Test-Path (Join-Path $_ "publish-all.ps1") } |
+              Select-Object -First 1
+          if (-not $dotnetDirectory) {
+              throw "The .NET connector source directory is unavailable."
+          }
+          $pythonCandidates = @(
+              (Join-Path (Split-Path $dotnetDirectory -Parent) "python"),
+              (Join-Path (Get-Location).Path "python"),
+              (Join-Path (Get-Location).Path "astronomy-cloud/connectors/python")
+          )
+          $pythonDirectory = $pythonCandidates |
+              Where-Object { Test-Path (Join-Path $_ "pyproject.toml") } |
+              Select-Object -First 1
+          if (-not $pythonDirectory) {
+              throw "The Python connector source directory is unavailable."
+          }
+          "dotnet=$dotnetDirectory" >> $env:GITHUB_OUTPUT
+          "python=$pythonDirectory" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the native integration setup
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.python }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[standalone]"
+          pyinstaller `
+              --noconfirm `
+              --clean `
+              --workpath "$env:RUNNER_TEMP/pyinstaller-work" `
+              --distpath "$env:RUNNER_TEMP/setup" `
+              astronomy-cloud-setup.spec
+          if (-not (Test-Path "$env:RUNNER_TEMP/setup/astronomy-cloud-setup.exe")) {
+              throw "PyInstaller did not produce astronomy-cloud-setup.exe."
+          }
+          $setupVersion = & `
+              "$env:RUNNER_TEMP/setup/astronomy-cloud-setup.exe" `
+              --connector-cli `
+              --version
+          if ($setupVersion.Trim() -ne "${{ needs.prepare.outputs.version }}") {
+              throw "The packaged setup version does not match the release."
+          }
+
+      - name: Import Authenticode certificate
+        id: windows-certificate
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
+              throw "Trusted Windows signing certificate secrets are required."
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "windows-code-signing.pfx"
+          [IO.File]::WriteAllBytes(
+              $pfxPath,
+              [Convert]::FromBase64String(
+                  $env:WINDOWS_SIGNING_CERTIFICATE_BASE64))
+          $password = ConvertTo-SecureString `
+              $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD `
+              -AsPlainText `
+              -Force
+          $certificate = Import-PfxCertificate `
+              -FilePath $pfxPath `
+              -CertStoreLocation "Cert:\CurrentUser\My" `
+              -Password $password
+          if (-not $certificate -or -not $certificate.HasPrivateKey) {
+              throw "The Authenticode certificate could not be imported."
+          }
+          "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
+          "pfx=$pfxPath" >> $env:GITHUB_OUTPUT
+
+      - name: Publish Windows applications
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          RELEASE_MODE: release
+          RIDS: win-x64
+          UPDATE_MANIFEST_URL: ${{ needs.prepare.outputs.update_manifest_url }}
+        run: |
+          ./publish-all.ps1 -Version "${{ needs.prepare.outputs.version }}"
+
+      - name: Build and sign N.I.N.A. package and MSI
+        shell: pwsh
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          WINDOWS_SIGNING_CERT_SHA1: ${{ steps.windows-certificate.outputs.thumbprint }}
+          SETUP_EXECUTABLE: ${{ runner.temp }}/setup/astronomy-cloud-setup.exe
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $ninaVersion = "$version.0"
+          $ninaFile = "AstronomyCloud.NinaPlugin-$ninaVersion.zip"
+          ./packaging/package-nina-plugin.ps1 `
+              -Version $ninaVersion `
+              -PackageUrl "${{ needs.prepare.outputs.base_url }}/$ninaFile"
+          ./packaging/package-windows.ps1 `
+              -Version $version `
+              -SetupExecutablePath $env:SETUP_EXECUTABLE
+          $releaseDirectory = "artifacts/release-windows"
+          New-Item -ItemType Directory -Path $releaseDirectory -Force |
+              Out-Null
+          Copy-Item "artifacts/installers/*" $releaseDirectory
+          Copy-Item "artifacts/nina/$ninaFile" $releaseDirectory
+          Copy-Item "artifacts/nina/$ninaFile.sha256" $releaseDirectory
+          Copy-Item `
+              "artifacts/nina/$ninaFile.authenticode.json" `
+              $releaseDirectory
+          Copy-Item `
+              "artifacts/nina/manifest.json" `
+              "$releaseDirectory/nina-plugin-manifest.json"
+
+      - name: Remove Authenticode certificate
+        if: always()
+        shell: pwsh
+        run: |
+          if ("${{ steps.windows-certificate.outputs.thumbprint }}") {
+              Remove-Item `
+                  "Cert:\CurrentUser\My\${{ steps.windows-certificate.outputs.thumbprint }}" `
+                  -Force `
+                  -ErrorAction SilentlyContinue
+          }
+          Remove-Item `
+              (Join-Path $env:RUNNER_TEMP "windows-code-signing.pfx") `
+              -Force `
+              -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-windows
+          path: ${{ steps.paths.outputs.dotnet }}/artifacts/release-windows/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    if: needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-x64
+            runner: macos-15-intel
+          - rid: osx-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: paths
+        name: Resolve connector sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+          elif [[ -f "$PWD/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/dotnet"
+          elif [[ -f "$PWD/astronomy-cloud/connectors/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+          else
+            exit 1
+          fi
+          for candidate in \
+            "$(dirname "$dotnet_directory")/python" \
+            "$PWD/python" \
+            "$PWD/astronomy-cloud/connectors/python"; do
+            if [[ -f "$candidate/pyproject.toml" ]]; then
+              python_directory="$candidate"
+              break
+            fi
+          done
+          if [[ -z "${python_directory:-}" ]]; then
+            echo "The Python connector source directory is unavailable." >&2
+            exit 1
+          fi
+          {
+            echo "dotnet=$dotnet_directory"
+            echo "python=$python_directory"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the native integration setup
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.python }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install ".[standalone]"
+          pyinstaller \
+            --noconfirm \
+            --clean \
+            --workpath "$RUNNER_TEMP/pyinstaller-work" \
+            --distpath "$RUNNER_TEMP/setup" \
+            astronomy-cloud-setup.spec
+          test -x "$RUNNER_TEMP/setup/astronomy-cloud-setup"
+          test "$(
+            "$RUNNER_TEMP/setup/astronomy-cloud-setup" \
+              --connector-cli \
+              --version
+          )" = "${{ needs.prepare.outputs.version }}"
+
+      - name: Import Developer ID certificate
+        shell: bash
+        env:
+          MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64"
+              || -z "$MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD"
+              || -z "$MACOS_NOTARY_KEY_BASE64" ]]; then
+            echo "Developer ID and notarization secrets are required." >&2
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/astronomy-cloud-signing.keychain-db"
+          certificate="$RUNNER_TEMP/developer-id-application.p12"
+          notary_key="$RUNNER_TEMP/AuthKey.p8"
+          cleanup_failed_import() {
+            status=$?
+            if ((status != 0)); then
+              security delete-keychain "$keychain" >/dev/null 2>&1 || true
+              rm -f "$certificate" "$notary_key"
+            fi
+            exit "$status"
+          }
+          trap cleanup_failed_import EXIT
+          CERTIFICATE="$certificate" python3 -c \
+            'import base64, os, pathlib; pathlib.Path(os.environ["CERTIFICATE"]).write_bytes(base64.b64decode(os.environ["MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64"]))'
+          NOTARY_KEY="$notary_key" python3 -c \
+            'import base64, os, pathlib; pathlib.Path(os.environ["NOTARY_KEY"]).write_bytes(base64.b64decode(os.environ["MACOS_NOTARY_KEY_BASE64"]))'
+          chmod 600 "$certificate" "$notary_key"
+          security create-keychain -p "$RUNNER_TEMP" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$RUNNER_TEMP" "$keychain"
+          security import "$certificate" \
+            -k "$keychain" \
+            -P "$MACOS_DEVELOPER_ID_APPLICATION_P12_PASSWORD" \
+            -T /usr/bin/codesign
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$RUNNER_TEMP" \
+            "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security find-identity -v -p codesigning "$keychain" |
+            grep -F "Developer ID Application: Thibaut Rey (5E2CNR9H47)"
+          echo "MACOS_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "MACOS_NOTARY_KEY_FILE=$notary_key" >> "$GITHUB_ENV"
+          trap - EXIT
+
+      - name: Publish, sign and notarize macOS DMG
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_MODE: release
+          RIDS: ${{ matrix.rid }}
+          UPDATE_MANIFEST_URL: ${{ needs.prepare.outputs.update_manifest_url }}
+          SETUP_EXECUTABLE: ${{ runner.temp }}/setup/astronomy-cloud-setup
+          MACOS_CODESIGN_IDENTITY: "Developer ID Application: Thibaut Rey (5E2CNR9H47)"
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MACOS_NOTARY_KEY_ID"
+              || -z "$MACOS_NOTARY_ISSUER_ID" ]]; then
+            echo "Notarization identifiers are required." >&2
+            exit 1
+          fi
+          bash ./publish-all.sh
+          bash ./packaging/package-unix.sh
+
+      - name: Remove Apple signing material
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$MACOS_SIGNING_KEYCHAIN" || true
+          fi
+          rm -f \
+            "$RUNNER_TEMP/developer-id-application.p12" \
+            "$RUNNER_TEMP/AuthKey.p8"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: ${{ steps.paths.outputs.dotnet }}/artifacts/installers/*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    if: needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: paths
+        name: Resolve connector sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+          elif [[ -f "$PWD/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/dotnet"
+          elif [[ -f "$PWD/astronomy-cloud/connectors/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+          else
+            exit 1
+          fi
+          for candidate in \
+            "$(dirname "$dotnet_directory")/python" \
+            "$PWD/python" \
+            "$PWD/astronomy-cloud/connectors/python"; do
+            if [[ -f "$candidate/pyproject.toml" ]]; then
+              python_directory="$candidate"
+              break
+            fi
+          done
+          if [[ -z "${python_directory:-}" ]]; then
+            echo "The Python connector source directory is unavailable." >&2
+            exit 1
+          fi
+          {
+            echo "dotnet=$dotnet_directory"
+            echo "python=$python_directory"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: sigstore/cosign-installer@f713795cb21599bc4e5c4b58cbad1da852d7eeb9 # v3
+
+      - name: Build the native integration setup
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.python }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install ".[standalone]"
+          pyinstaller \
+            --noconfirm \
+            --clean \
+            --workpath "$RUNNER_TEMP/pyinstaller-work" \
+            --distpath "$RUNNER_TEMP/setup" \
+            astronomy-cloud-setup.spec
+          test -x "$RUNNER_TEMP/setup/astronomy-cloud-setup"
+          test "$(
+            "$RUNNER_TEMP/setup/astronomy-cloud-setup" \
+              --connector-cli \
+              --version
+          )" = "${{ needs.prepare.outputs.version }}"
+
+      - name: Publish and package Linux installer
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_MODE: release
+          RIDS: ${{ matrix.rid }}
+          UPDATE_MANIFEST_URL: ${{ needs.prepare.outputs.update_manifest_url }}
+          SETUP_EXECUTABLE: ${{ runner.temp }}/setup/astronomy-cloud-setup
+          SIGSTORE_CERTIFICATE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
+          SIGSTORE_OIDC_ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          set -euo pipefail
+          bash ./publish-all.sh
+          bash ./packaging/package-unix.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: ${{ steps.paths.outputs.dotnet }}/artifacts/installers/*
+          if-no-files-found: error
+          retention-days: 7
+
+  docker:
+    if: needs.prepare.outputs.publish == 'true'
+    needs:
+      - prepare
+      - windows
+      - macos
+      - linux
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - id: paths
+        name: Resolve connector sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/Dockerfile" && -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+          elif [[ -f "$PWD/dotnet/Dockerfile" ]]; then
+            dotnet_directory="$PWD/dotnet"
+          elif [[ -f "$PWD/astronomy-cloud/connectors/dotnet/Dockerfile" ]]; then
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+          else
+            exit 1
+          fi
+          echo "dotnet=$dotnet_directory" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: sigstore/cosign-installer@f713795cb21599bc4e5c4b58cbad1da852d7eeb9 # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ steps.paths.outputs.dotnet }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            RELEASE_BUILD=true
+            CONNECTOR_VERSION=${{ needs.prepare.outputs.version }}
+            UPDATE_MANIFEST_URL=${{ needs.prepare.outputs.update_manifest_url }}
+          tags: "ghcr.io/pleiades-solutions/astronomy-cloud-connectors:staging-${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Sign and verify multi-architecture image
+        shell: bash
+        env:
+          IMAGE: ghcr.io/pleiades-solutions/astronomy-cloud-connectors
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
+          STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          manifest="$(
+            docker buildx imagetools inspect \
+              --raw \
+              "$IMAGE@$DIGEST"
+          )"
+          platforms="$(
+            jq -c \
+              '[
+                .manifests[]?.platform
+                | select(
+                    .os != null
+                    and .architecture != null
+                    and .os != "unknown"
+                    and .architecture != "unknown"
+                  )
+                | "\(.os)/\(.architecture)"
+              ] | unique | sort' \
+              <<< "$manifest"
+          )"
+          if [[ "$platforms" != '["linux/amd64","linux/arm64"]' ]]; then
+            echo "The container manifest does not contain exactly the required platforms: $platforms" >&2
+            exit 1
+          fi
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cosign verify \
+            --certificate-identity "$SIGSTORE_IDENTITY" \
+            --certificate-oidc-issuer \
+              "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$DIGEST"
+          jq -n \
+            --arg image "$IMAGE" \
+            --arg digest "$DIGEST" \
+            --arg stagingTag "$STAGING_TAG" \
+            --argjson platforms "$platforms" \
+            '{
+              image: $image,
+              digest: $digest,
+              stagingTag: $stagingTag,
+              platforms: $platforms,
+              verified: true,
+              signature: {
+                type: "sigstore",
+                identityIssuer: "https://token.actions.githubusercontent.com"
+              }
+            }' > docker-release.json
+
+      - name: Remove an image that failed signing
+        if: failure() && steps.build.outputs.digest != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          version="$(
+            gh api \
+              --paginate \
+              "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions?per_page=100" \
+              --jq ".[] | select(.name == \"$DIGEST\")" |
+              head -n 1
+          )"
+          if [[ -z "$version" ]]; then
+            echo "The failed container digest could not be removed." >&2
+            exit 1
+          fi
+          if [[ "$(jq -c '.metadata.container.tags | sort' <<< "$version")" \
+              != "[\"$STAGING_TAG\"]" ]]; then
+            echo "The failed digest also has non-staging tags; refusing deletion." >&2
+            exit 1
+          fi
+          version_id="$(jq -r '.id' <<< "$version")"
+          gh api \
+            --method DELETE \
+            "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions/$version_id"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-docker
+          path: docker-release.json
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: needs.prepare.outputs.publish == 'true'
+    needs:
+      - prepare
+      - windows
+      - macos
+      - linux
+      - docker
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify the release commit belongs to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Releases must use a commit already merged into main." >&2
+            exit 1
+          fi
+
+      - id: paths
+        name: Resolve connector sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$PWD/publish-all.sh" ]]; then
+            dotnet_directory="$PWD"
+          elif [[ -f "$PWD/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/dotnet"
+          elif [[ -f "$PWD/astronomy-cloud/connectors/dotnet/publish-all.sh" ]]; then
+            dotnet_directory="$PWD/astronomy-cloud/connectors/dotnet"
+          else
+            exit 1
+          fi
+          echo "dotnet=$dotnet_directory" >> "$GITHUB_OUTPUT"
+
+      - uses: sigstore/cosign-installer@f713795cb21599bc4e5c4b58cbad1da852d7eeb9 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Finalize and verify every release asset
+        shell: bash
+        working-directory: ${{ steps.paths.outputs.dotnet }}
+        env:
+          CONNECTOR_UPDATE_SIGNING_KEY_PEM: ${{ secrets.CONNECTOR_UPDATE_SIGNING_KEY_PEM }}
+          SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CONNECTOR_UPDATE_SIGNING_KEY_PEM" ]]; then
+            echo "CONNECTOR_UPDATE_SIGNING_KEY_PEM is required." >&2
+            exit 1
+          fi
+          umask 077
+          private_key="$RUNNER_TEMP/connector-update-private-key.pem"
+          trap 'rm -f "$private_key"' EXIT
+          PRIVATE_KEY="$private_key" python3 -c \
+            'import os, pathlib; pathlib.Path(os.environ["PRIVATE_KEY"]).write_text(os.environ["CONNECTOR_UPDATE_SIGNING_KEY_PEM"], encoding="utf-8")'
+          python3 packaging/finalize-release.py \
+            --input-directory "$RUNNER_TEMP/release" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --base-url "${{ needs.prepare.outputs.base_url }}" \
+            --update-private-key "$private_key" \
+            --update-public-key \
+              packaging/trust/connector-update-public-key.pem \
+            --sigstore-identity "$SIGSTORE_IDENTITY"
+
+      - name: Publish the verified GitHub beta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          local_tag_object="$(git rev-parse "$TAG")"
+          remote_tag_object="$(
+            git ls-remote --exit-code origin "refs/tags/$TAG" |
+              awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
+          )"
+          if [[ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA"
+              || "$remote_tag_object" != "$local_tag_object" ]]; then
+            echo "The release tag changed before publication." >&2
+            exit 1
+          fi
+          cp \
+            "$RUNNER_TEMP/release/docker-release.json" \
+            "$RUNNER_TEMP/current-docker-release.json"
+
+          expected_names="$(
+            find "$RUNNER_TEMP/release/publish" \
+              -maxdepth 1 \
+              -type f \
+              -exec basename {} \; |
+              LC_ALL=C sort
+          )"
+          release="$(
+            gh release view "$TAG" \
+              --json tagName,isDraft,isPrerelease 2>/dev/null \
+              || true
+          )"
+          if [[ -n "$release"
+              && "$(jq -r '.isDraft' <<< "$release")" != "true" ]]; then
+            if [[ "$(jq -r '.isPrerelease' <<< "$release")" != "true" ]]; then
+              echo "Release $TAG exists but is not a beta." >&2
+              exit 1
+            fi
+            remote_assets="$RUNNER_TEMP/published-release"
+            mkdir -p "$remote_assets"
+            gh release download "$TAG" --dir "$remote_assets"
+            actual_names="$(
+              find "$remote_assets" \
+                -maxdepth 1 \
+                -type f \
+                -exec basename {} \; |
+                LC_ALL=C sort
+            )"
+            if [[ "$actual_names" != "$expected_names" ]]; then
+              echo "The published release asset allowlist does not match." >&2
+              exit 1
+            fi
+            (
+              cd "$remote_assets"
+              cosign verify-blob \
+                --bundle SHA256SUMS.sigstore.json \
+                --certificate-identity "$SIGSTORE_IDENTITY" \
+                --certificate-oidc-issuer \
+                  "https://token.actions.githubusercontent.com" \
+                SHA256SUMS
+              sha256sum --check SHA256SUMS
+              while read -r _ payload; do
+                cosign verify-blob \
+                  --bundle "$payload.sigstore.json" \
+                  --certificate-identity "$SIGSTORE_IDENTITY" \
+                  --certificate-oidc-issuer \
+                    "https://token.actions.githubusercontent.com" \
+                  "$payload"
+              done < SHA256SUMS
+            )
+            remote_metadata="$remote_assets/docker-release.json"
+            remote_digest="$(jq -r '.digest // empty' "$remote_metadata")"
+            current_digest="$(
+              jq -r \
+                '.digest // empty' \
+                "$RUNNER_TEMP/current-docker-release.json"
+            )"
+            if [[ ! "$remote_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "The published release has invalid container metadata." >&2
+              exit 1
+            fi
+            if [[ "$current_digest" != "$remote_digest" ]]; then
+              echo "The rebuilt container differs; resuming with the verified published digest."
+            fi
+            cp \
+              "$remote_metadata" \
+              "$RUNNER_TEMP/release/docker-release.json"
+            exit 0
+          fi
+
+          if [[ -z "$release" ]]; then
+            gh release create "$TAG" \
+              --draft \
+              --prerelease \
+              --verify-tag \
+              --title "Astronomy Cloud Connectors $VERSION beta" \
+              --generate-notes
+          fi
+          gh release upload "$TAG" \
+            "$RUNNER_TEMP/release/publish/"* \
+            --clobber
+
+          remote_assets="$RUNNER_TEMP/draft-release"
+          mkdir -p "$remote_assets"
+          gh release download "$TAG" --dir "$remote_assets"
+          actual_names="$(
+            find "$remote_assets" \
+              -maxdepth 1 \
+              -type f \
+              -exec basename {} \; |
+              LC_ALL=C sort
+          )"
+          if [[ "$actual_names" != "$expected_names" ]]; then
+            echo "The draft release asset allowlist does not match." >&2
+            exit 1
+          fi
+          while IFS= read -r name; do
+            cmp \
+              "$RUNNER_TEMP/release/publish/$name" \
+              "$remote_assets/$name"
+          done <<< "$expected_names"
+
+          gh release edit "$TAG" \
+            --draft=false \
+            --prerelease \
+            --latest=false
+          release="$(
+            gh release view "$TAG" \
+              --json tagName,isDraft,isPrerelease
+          )"
+          if [[ "$(jq -r '.isDraft' <<< "$release")" != "false"
+              || "$(jq -r '.isPrerelease' <<< "$release")" != "true" ]]; then
+            echo "The beta release did not become visible as expected." >&2
+            exit 1
+          fi
+
+      - name: Promote the verified multi-architecture image
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          local_tag_object="$(git rev-parse "$TAG")"
+          local_commit="$(git rev-parse "$TAG^{commit}")"
+          remote_tag_object="$(
+            git ls-remote --exit-code origin "refs/tags/$TAG" |
+              awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
+          )"
+          if [[ "$local_commit" != "$EXPECTED_SHA"
+              || "$remote_tag_object" != "$local_tag_object" ]]; then
+            echo "The release tag no longer identifies the workflow commit." >&2
+            exit 1
+          fi
+          release="$(
+            gh release view "$TAG" \
+              --json tagName,isDraft,isPrerelease
+          )"
+          if [[ "$(jq -r '.isDraft' <<< "$release")" != "false"
+              || "$(jq -r '.isPrerelease' <<< "$release")" != "true" ]]; then
+            echo "The GitHub beta must be published before container aliases." >&2
+            exit 1
+          fi
+
+          metadata="$RUNNER_TEMP/release/docker-release.json"
+          image="$(jq -r '.image' "$metadata")"
+          digest="$(jq -r '.digest' "$metadata")"
+          if [[ "$image" != \
+              "ghcr.io/pleiades-solutions/astronomy-cloud-connectors"
+              || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "The verified container metadata is invalid." >&2
+            exit 1
+          fi
+          cosign verify \
+            --certificate-identity "$SIGSTORE_IDENTITY" \
+            --certificate-oidc-issuer \
+              "https://token.actions.githubusercontent.com" \
+            "$image@$digest"
+
+          package_versions="$(
+            gh api \
+              --paginate \
+              --slurp \
+              "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions?per_page=100" |
+              jq -c 'add'
+          )"
+          existing_digest="$(
+            jq -r \
+              --arg tag "$VERSION" \
+              '.[] | select(any(.metadata.container.tags[]?; . == $tag)) | .name' \
+              <<< "$package_versions" |
+              head -n 1
+          )"
+          if [[ -n "$existing_digest" && "$existing_digest" != "$digest" ]]; then
+            echo "Container tag $VERSION identifies a different digest." >&2
+            exit 1
+          fi
+
+          tags=()
+          if [[ -z "$existing_digest" ]]; then
+            tags+=(--tag "$image:$VERSION")
+          fi
+          newest_beta="$(
+            gh api \
+              --paginate \
+              --slurp \
+              "/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq \
+                'add | [.[] | select(.draft == false and .prerelease == true)] | sort_by(.published_at) | last | .tag_name'
+          )"
+          if [[ "$newest_beta" == "$TAG" ]]; then
+            tags+=(--tag "$image:beta")
+          fi
+          if ((${#tags[@]} > 0)); then
+            docker buildx imagetools create \
+              "${tags[@]}" \
+              "$image@$digest"
+          fi
+
+          package_versions="$(
+            gh api \
+              --paginate \
+              --slurp \
+              "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions?per_page=100" |
+              jq -c 'add'
+          )"
+          version_digest="$(
+            jq -r \
+              --arg tag "$VERSION" \
+              '.[] | select(any(.metadata.container.tags[]?; . == $tag)) | .name' \
+              <<< "$package_versions" |
+              head -n 1
+          )"
+          if [[ "$version_digest" != "$digest" ]]; then
+            echo "The version container alias was not promoted safely." >&2
+            exit 1
+          fi
+          if [[ "$newest_beta" == "$TAG" ]]; then
+            beta_digest="$(
+              jq -r \
+                '.[] | select(any(.metadata.container.tags[]?; . == "beta")) | .name' \
+                <<< "$package_versions" |
+                head -n 1
+            )"
+            if [[ "$beta_digest" != "$digest" ]]; then
+              echo "The beta container alias was not promoted safely." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Remove unaliased staging images
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          seen=""
+
+          cleanup_staging_image() {
+            local metadata="$1"
+            local digest staging_tag identity version tags expected version_id
+            if [[ ! -f "$metadata" ]]; then
+              return
+            fi
+            digest="$(jq -r '.digest // empty' "$metadata")"
+            staging_tag="$(jq -r '.stagingTag // empty' "$metadata")"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$
+                || ! "$staging_tag" =~ ^staging-[0-9]+-[0-9]+$ ]]; then
+              return
+            fi
+            identity="$digest:$staging_tag"
+            if [[ "|$seen|" == *"|$identity|"* ]]; then
+              return
+            fi
+            seen="${seen:+$seen|}$identity"
+
+            version="$(
+              gh api \
+                --paginate \
+                "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions?per_page=100" \
+                --jq \
+                  ".[] | select(.name == \"$digest\" and any(.metadata.container.tags[]?; . == \"$staging_tag\"))" |
+                head -n 1
+            )"
+            if [[ -z "$version" ]]; then
+              return
+            fi
+            tags="$(jq -c '.metadata.container.tags | sort' <<< "$version")"
+            expected="$(jq -cn --arg tag "$staging_tag" '[$tag]')"
+            if [[ "$tags" != "$expected" ]]; then
+              echo "Keeping $staging_tag because GHCR cannot remove it without deleting promoted aliases."
+              return
+            fi
+            version_id="$(jq -r '.id' <<< "$version")"
+            gh api \
+              --method DELETE \
+              "/orgs/Pleiades-Solutions/packages/container/astronomy-cloud-connectors/versions/$version_id"
+          }
+
+          cleanup_staging_image "$RUNNER_TEMP/current-docker-release.json"
+          cleanup_staging_image "$RUNNER_TEMP/release/docker-release.json"

@@ -7,6 +7,8 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Mapping, Protocol
 
+from ..transfers import assert_unlinked_path
+
 
 SOURCE_TYPE = CONNECTION_TYPE = "CARTA_PLUGIN"
 _OFFICIAL_CARTA_COMMIT = "989af8ed97238931abe5f235add37e0813bf7e0b"
@@ -214,9 +216,12 @@ def _map_to_local_file(
     data_root: str | os.PathLike[str], relative_path: PurePosixPath
 ) -> Path:
     try:
-        root = Path(data_root).expanduser().resolve(strict=True)
-        candidate = root.joinpath(*relative_path.parts).resolve(strict=True)
-    except OSError as exc:
+        unresolved_root = assert_unlinked_path(data_root)
+        unresolved_candidate = unresolved_root.joinpath(*relative_path.parts)
+        assert_unlinked_path(unresolved_candidate)
+        root = unresolved_root.resolve(strict=True)
+        candidate = unresolved_candidate.resolve(strict=True)
+    except (OSError, ValueError) as exc:
         raise CartaIntegrationError(
             "The CARTA data root or active file is not accessible locally."
         ) from exc
@@ -268,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.path is not None:
-            path = Path(args.path).expanduser().resolve(strict=True)
+            path = Path(args.path).expanduser()
             if not path.is_file():
                 raise CartaIntegrationError(
                     "The selected CARTA file is not accessible locally."

@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import importlib
 import subprocess
 import sys
+from pathlib import Path
 
 import sirilpy as s
 
 
-_CONNECTOR_SPEC = (
-    "astronomy-cloud @ https://github.com/Pleiades-Solutions/"
-    "astronomy-cloud-connectors/archive/refs/tags/v0.1.1.tar.gz"
-    "#subdirectory=python"
-)
+_SETUP_EXECUTABLE = '__ASTRONOMY_CLOUD_SETUP_EXECUTABLE__'
 
 
 if not s.check_module_version(">=1.0.0"):
@@ -19,37 +15,36 @@ if not s.check_module_version(">=1.0.0"):
     raise SystemExit(1)
 
 
-def _ensure_astronomy_cloud() -> None:
-    try:
-        import astronomy_cloud.integrations.siril  # noqa: F401
-
-        return
-    except ModuleNotFoundError:
-        pass
-
-    print("Installing the Astronomy Cloud connector...")
-    subprocess.run(
+def _upload(path: Path) -> None:
+    result = subprocess.run(
         [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--disable-pip-version-check",
-            _CONNECTOR_SPEC,
+            _SETUP_EXECUTABLE,
+            "--run-integration",
+            "siril",
+            str(path),
         ],
-        check=True,
+        check=False,
+        capture_output=True,
+        text=True,
     )
-    importlib.invalidate_caches()
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        raise RuntimeError(detail or "The Astronomy Cloud upload failed.")
 
 
 def main() -> int:
     interface = s.SirilInterface()
     interface.connect()
     try:
-        _ensure_astronomy_cloud()
-        from astronomy_cloud.integrations.siril import upload_active_image
-
-        upload_active_image(interface)
+        if not interface.is_image_loaded():
+            raise RuntimeError("No image is loaded in Siril.")
+        filename = interface.get_image_filename()
+        if not filename:
+            raise RuntimeError("The active Siril image is not saved.")
+        path = Path(filename).expanduser()
+        if not path.is_file():
+            raise RuntimeError("The active Siril image is not saved.")
+        _upload(path)
         interface.log(
             "Astronomy Cloud: saved image uploaded.",
             s.LogColor.GREEN,
