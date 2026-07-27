@@ -12,7 +12,7 @@ name: Release signed Astronomy Cloud connectors
       version:
         description: Three-part connector version
         required: true
-        default: "0.2.2"
+        default: "0.2.3"
       publish:
         description: Publish a signed beta release
         type: boolean
@@ -36,6 +36,7 @@ jobs:
       update_manifest_url: ${{ steps.release.outputs.update_manifest_url }}
       publish: ${{ steps.release.outputs.publish }}
       sigstore_identity: ${{ steps.release.outputs.sigstore_identity }}
+      tag_object: ${{ steps.release.outputs.tag_object }}
       dotnet_directory: ${{ steps.paths.outputs.dotnet }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -120,6 +121,27 @@ jobs:
           base_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/download/$tag"
           update_manifest_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/latest/download/update-manifest.json"
           sigstore_identity="https://github.com/$GITHUB_WORKFLOW_REF"
+          tag_object=""
+          if [[ "$publish" == "true" ]]; then
+            tag_ref="refs/tags/$tag"
+            tag_lines="$(
+              git ls-remote --exit-code origin "$tag_ref" "$tag_ref^{}"
+            )"
+            tag_object="$(
+              awk -v ref="$tag_ref" '$2 == ref { print $1 }' <<< "$tag_lines"
+            )"
+            tag_commit="$(
+              awk -v ref="$tag_ref^{}" '$2 == ref { print $1 }' <<< "$tag_lines"
+            )"
+            if [[ -z "$tag_commit" ]]; then
+              tag_commit="$tag_object"
+            fi
+            if [[ ! "$tag_object" =~ ^[0-9a-f]{40}$
+                || "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "The release tag does not identify the workflow commit." >&2
+              exit 1
+            fi
+          fi
           {
             echo "version=$version"
             echo "tag=$tag"
@@ -127,6 +149,7 @@ jobs:
             echo "update_manifest_url=$update_manifest_url"
             echo "publish=$publish"
             echo "sigstore_identity=$sigstore_identity"
+            echo "tag_object=$tag_object"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify the publish commit belongs to main
@@ -1121,18 +1144,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
           SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          local_tag_object="$(git rev-parse "refs/tags/$TAG")"
           remote_tag_object="$(
             git ls-remote --exit-code origin "refs/tags/$TAG" |
               awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
           )"
           if [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$GITHUB_SHA"
-              || "$remote_tag_object" != "$local_tag_object" ]]; then
+              || "$remote_tag_object" != "$EXPECTED_TAG_OBJECT" ]]; then
             echo "The release tag changed before publication." >&2
             exit 1
           fi
@@ -1260,20 +1283,20 @@ jobs:
         shell: bash
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SIGSTORE_IDENTITY: ${{ needs.prepare.outputs.sigstore_identity }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          local_tag_object="$(git rev-parse "refs/tags/$TAG")"
           local_commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
           remote_tag_object="$(
             git ls-remote --exit-code origin "refs/tags/$TAG" |
               awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
           )"
           if [[ "$local_commit" != "$EXPECTED_SHA"
-              || "$remote_tag_object" != "$local_tag_object" ]]; then
+              || "$remote_tag_object" != "$EXPECTED_TAG_OBJECT" ]]; then
             echo "The release tag no longer identifies the workflow commit." >&2
             exit 1
           fi

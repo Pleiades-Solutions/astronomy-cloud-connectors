@@ -19,7 +19,7 @@ function connectorInstallCommand()
 {
    return "python -m pip install \"astronomy-cloud @ "
         + "https://github.com/Pleiades-Solutions/"
-        + "astronomy-cloud-connectors/archive/refs/tags/v0.2.2.tar.gz"
+        + "astronomy-cloud-connectors/archive/refs/tags/v0.2.3.tar.gz"
         + "#subdirectory=python\"";
 }
 
