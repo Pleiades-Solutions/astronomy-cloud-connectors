@@ -12,7 +12,7 @@ name: Release signed Astronomy Cloud connectors
       version:
         description: Three-part connector version
         required: true
-        default: "0.2.0"
+        default: "0.2.1"
       publish:
         description: Publish a signed beta release
         type: boolean
