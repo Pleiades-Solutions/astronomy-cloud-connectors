@@ -56,6 +56,29 @@ public static class SyncRootValidator
         }
     }
 
+    public static bool PathUsesSymbolicLink(string path)
+    {
+        FileSystemInfo? current = Directory.Exists(path)
+            ? new DirectoryInfo(Path.GetFullPath(path))
+            : new FileInfo(Path.GetFullPath(path));
+        while (current is not null)
+        {
+            if (IsSymbolicLink(current))
+            {
+                return true;
+            }
+
+            current = current switch
+            {
+                FileInfo file => file.Directory,
+                DirectoryInfo directory => directory.Parent,
+                _ => null,
+            };
+        }
+
+        return false;
+    }
+
     public static string Normalize(string path)
     {
         var fullPath = Path.GetFullPath(path);

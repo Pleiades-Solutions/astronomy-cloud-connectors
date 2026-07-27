@@ -4,7 +4,8 @@ param(
     [string]$Version = "0.1.0.0",
     [string]$PackageUrl = "",
     [string]$OutputDirectory = "",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$AllowUnsignedLocal
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,9 +25,78 @@ if ($versionParts.Count -ne 4 -or ($versionParts | Where-Object { $_ -notmatch "
 
 $publishDirectory = Join-Path $OutputDirectory "publish"
 $stagingDirectory = Join-Path $OutputDirectory "staging"
-$archivePath = Join-Path $OutputDirectory "AstronomyCloud.NinaPlugin-$Version.zip"
+$artifactSuffix = if ($AllowUnsignedLocal) { "-unsigned-local" } else { "" }
+$archivePath = Join-Path `
+    $OutputDirectory `
+    "AstronomyCloud.NinaPlugin-$Version$artifactSuffix.zip"
 $checksumPath = "$archivePath.sha256"
 $manifestPath = Join-Path $OutputDirectory "manifest.json"
+$evidencePath = "$archivePath.authenticode.json"
+Remove-Item `
+    $archivePath, $checksumPath, $manifestPath, $evidencePath `
+    -Force `
+    -ErrorAction SilentlyContinue
+
+function Resolve-SignTool {
+    $command = Get-Command "signtool.exe" -ErrorAction SilentlyContinue
+    if ($command) {
+        return $command.Source
+    }
+
+    $kitsRoot = (
+        Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots" `
+            -ErrorAction SilentlyContinue
+    ).KitsRoot10
+    if ($kitsRoot) {
+        $candidate = Get-ChildItem `
+            (Join-Path $kitsRoot "bin") `
+            -Filter "signtool.exe" `
+            -File `
+            -Recurse `
+            -ErrorAction SilentlyContinue |
+            Where-Object { $_.DirectoryName -match "\\x64$" } |
+            Sort-Object -Property FullName -Descending |
+            Select-Object -First 1
+        if ($candidate) {
+            return $candidate.FullName
+        }
+    }
+    throw "signtool.exe is required for release packaging."
+}
+
+function Sign-And-VerifyPluginAssembly {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$SignTool,
+        [Parameter(Mandatory = $true)][string]$Thumbprint
+    )
+
+    $timestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) {
+        $env:WINDOWS_TIMESTAMP_URL
+    } else {
+        "http://timestamp.digicert.com"
+    }
+    & $SignTool sign `
+        /sha1 $Thumbprint `
+        /fd SHA256 `
+        /tr $timestampUrl `
+        /td SHA256 `
+        /d "Astronomy Cloud N.I.N.A. Plugin" `
+        $Path
+    if ($LASTEXITCODE -ne 0) {
+        throw "Authenticode signing failed for $(Split-Path -Leaf $Path)."
+    }
+    & $SignTool verify /pa /all /v $Path
+    if ($LASTEXITCODE -ne 0) {
+        throw "Authenticode verification failed for $(Split-Path -Leaf $Path)."
+    }
+    $signature = Get-AuthenticodeSignature -FilePath $Path
+    if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or
+        -not $signature.TimeStamperCertificate) {
+        throw "The plugin signature is invalid or not timestamped: $(Split-Path -Leaf $Path)."
+    }
+}
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $publishDirectory, $stagingDirectory
@@ -99,9 +169,31 @@ foreach ($requiredFile in $requiredFiles) {
 }
 Copy-Item -LiteralPath $license -Destination (Join-Path $stagingDirectory "LICENSE")
 
+if (-not $AllowUnsignedLocal) {
+    if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_SHA1)) {
+        throw "WINDOWS_SIGNING_CERT_SHA1 is required for a release plugin. Use -AllowUnsignedLocal only for local builds."
+    }
+    $signTool = Resolve-SignTool
+    $signedAssemblies = Get-ChildItem `
+        -Path $stagingDirectory `
+        -Filter "AstronomyCloud.*.dll" `
+        -File
+    if (-not $signedAssemblies) {
+        throw "No Astronomy Cloud plugin assembly was available for signing."
+    }
+    $signedAssemblies | ForEach-Object {
+        Sign-And-VerifyPluginAssembly `
+            -Path $_.FullName `
+            -SignTool $signTool `
+            -Thumbprint $env:WINDOWS_SIGNING_CERT_SHA1
+    }
+} else {
+    Write-Warning "Creating an explicitly unsigned local N.I.N.A. package; it is not a release artifact."
+}
+
 Remove-Item -Force -ErrorAction SilentlyContinue $archivePath
 Compress-Archive -Path (Join-Path $stagingDirectory "*") -DestinationPath $archivePath -CompressionLevel Optimal
-$checksum = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToUpperInvariant()
+$checksum = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path $checksumPath -Value "$checksum  $(Split-Path -Leaf $archivePath)" -Encoding utf8NoBOM
 
 $effectivePackageUrl = if ([string]::IsNullOrWhiteSpace($PackageUrl)) {
@@ -148,6 +240,20 @@ $manifest = [ordered]@{
 }
 
 $manifest | ConvertTo-Json -Depth 8 | Set-Content -Path $manifestPath -Encoding utf8NoBOM
+$evidence = [ordered]@{
+    schemaVersion = 1
+    artifact = Split-Path -Leaf $archivePath
+    sha256 = $checksum
+    signed = -not $AllowUnsignedLocal
+    signedAssemblies = -not $AllowUnsignedLocal
+    verified = -not $AllowUnsignedLocal
+    signatureType = if ($AllowUnsignedLocal) { $null } else { "Authenticode" }
+    architecture = "x64"
+}
+$evidence |
+    ConvertTo-Json -Depth 4 |
+    Set-Content -Path $evidencePath -Encoding utf8NoBOM
 Write-Output "Archive: $archivePath"
 Write-Output "SHA256: $checksum"
 Write-Output "Manifest: $manifestPath"
+Write-Output "Authenticode evidence: $evidencePath"

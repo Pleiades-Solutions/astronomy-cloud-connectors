@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Astronomy Cloud Sync
+Comment=Synchronize astronomy captures with Astronomy Cloud
+Exec=/opt/astronomy-cloud-sync/AstronomyCloud.Sync
+Icon=applications-science
+Terminal=false
+Categories=Science;Astronomy;
+StartupNotify=true

@@ -123,7 +123,7 @@ internal sealed class NinaImageSaveListener : IDisposable
                         {
                             Logger.Error(
                                 $"[Astronomy Cloud] Capture queue persistence failed ({exception.GetType().Name}).");
-                            reportError("A completed capture could not be added to the Astronomy Cloud queue.");
+                            reportError(NinaPluginText.CaptureQueueAddFailed);
                         }
                     });
                 pending.Add(persistence);
@@ -133,7 +133,7 @@ internal sealed class NinaImageSaveListener : IDisposable
         {
             Logger.Error(
                 $"[Astronomy Cloud] Capture metadata extraction failed ({exception.GetType().Name}).");
-            reportError("A completed capture could not be added to the Astronomy Cloud queue.");
+            reportError(NinaPluginText.CaptureQueueAddFailed);
             return;
         }
 

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import sys
-from importlib import resources
 from pathlib import Path
 from typing import Any, Mapping, Protocol
+
+from .._integration_assets import install_asset
 
 
 CONNECTION_TYPE = "PIXINSIGHT_PLUGIN"
@@ -17,20 +17,20 @@ class UploadClient(Protocol):
     def upload_file(self, path: str | os.PathLike[str], **kwargs: object) -> object: ...
 
 
-def install_script(destination_directory: str | os.PathLike[str]) -> Path:
+def install_script(
+    destination_directory: str | os.PathLike[str],
+    *,
+    setup_executable: str | os.PathLike[str] | None = None,
+) -> Path:
     """Install the PJSR feature script in a PixInsight scripts directory."""
     destination = Path(destination_directory).expanduser()
-    destination.mkdir(parents=True, exist_ok=True)
     target = destination / SCRIPT_NAME
-    asset = (
-        resources.files("astronomy_cloud")
-        .joinpath("assets")
-        .joinpath("pixinsight")
-        .joinpath(SCRIPT_NAME)
+    return install_asset(
+        target,
+        ("assets", "pixinsight", SCRIPT_NAME),
+        setup_executable=setup_executable,
+        syntax="javascript",
     )
-    with resources.as_file(asset) as source:
-        shutil.copyfile(source, target)
-    return target
 
 
 def send_to_astronomy_cloud(

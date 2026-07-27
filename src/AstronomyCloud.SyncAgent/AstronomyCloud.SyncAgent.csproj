@@ -5,4 +5,15 @@
   <ItemGroup>
     <ProjectReference Include="../AstronomyCloud.ConnectorCore/AstronomyCloud.ConnectorCore.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(ConnectorUpdatePublicKeyFile)' != '' and Exists('$(ConnectorUpdatePublicKeyFile)')">
+    <EmbeddedResource
+        Include="$(ConnectorUpdatePublicKeyFile)"
+        LogicalName="AstronomyCloud.SyncAgent.connector-update-public-key.pem" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ConnectorUpdateManifestUrl)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ConnectorUpdateManifestUrl</_Parameter1>
+      <_Parameter2>$(ConnectorUpdateManifestUrl)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

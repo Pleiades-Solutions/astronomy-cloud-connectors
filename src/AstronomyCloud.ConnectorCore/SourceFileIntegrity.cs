@@ -13,12 +13,43 @@ internal sealed record SourceFileSnapshot(long ByteSize, DateTime LastWriteTimeU
             throw new FileNotFoundException("The queued source file is unavailable.", filePath);
         }
 
-        if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.LinkTarget is not null)
+        if (PathUsesSymbolicLink(file))
         {
             throw new InvalidDataException("Symbolic links cannot be uploaded.");
         }
 
         return new SourceFileSnapshot(file.Length, file.LastWriteTimeUtc);
+    }
+
+    private static bool PathUsesSymbolicLink(FileInfo file)
+    {
+        FileSystemInfo? current = file;
+        while (current is not null)
+        {
+            try
+            {
+                current.Refresh();
+                if (current.LinkTarget is not null
+                    || (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+
+            current = current switch
+            {
+                FileInfo currentFile => currentFile.Directory,
+                DirectoryInfo directory => directory.Parent,
+                _ => null,
+            };
+        }
+
+        return false;
     }
 
     public void AssertUnchanged(string filePath)

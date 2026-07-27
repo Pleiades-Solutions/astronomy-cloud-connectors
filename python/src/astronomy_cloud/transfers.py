@@ -6,6 +6,7 @@ import math
 import mimetypes
 import os
 import sqlite3
+import stat
 import threading
 import uuid
 from dataclasses import dataclass, replace
@@ -58,6 +59,46 @@ _CAPTURE_OPTIONAL_KEYS = (
     "fitsBitpix",
     "masterDarkBiasState",
 )
+
+
+def assert_unlinked_path(path: str | os.PathLike[str]) -> Path:
+    candidate = Path(path).expanduser()
+    if candidate.drive and not candidate.is_absolute():
+        raise ValueError("Drive-relative upload paths are not accepted.")
+
+    if candidate.is_absolute():
+        current = Path(candidate.anchor)
+        parts = candidate.parts[1:]
+    else:
+        current = Path.cwd()
+        parts = candidate.parts
+
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        current /= part
+        try:
+            metadata = current.lstat()
+        except OSError as error:
+            raise ValueError(
+                "Every upload source path component must be accessible."
+            ) from error
+        file_attributes = getattr(metadata, "st_file_attributes", 0)
+        reparse_point = getattr(
+            stat,
+            "FILE_ATTRIBUTE_REPARSE_POINT",
+            0x400,
+        )
+        if stat.S_ISLNK(metadata.st_mode) or file_attributes & reparse_point:
+            raise ValueError(
+                "Symbolic links and filesystem reparse points are not "
+                "accepted as upload sources."
+            )
+
+    return candidate
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,9 +165,7 @@ class UploadCandidate:
         destination: ImportDestination | None = None,
         delete_source_on_completion: bool = False,
     ) -> "UploadCandidate":
-        unresolved = Path(path).expanduser()
-        if unresolved.is_symlink():
-            raise ValueError("Symbolic links are not accepted as upload sources.")
+        unresolved = assert_unlinked_path(path)
         resolved = unresolved.resolve(strict=True)
         snapshot = FileSnapshot.capture(resolved)
         resolved_name = (name or resolved.name).strip()

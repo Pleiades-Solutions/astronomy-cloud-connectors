@@ -1,6 +1,8 @@
 **/bin/
 **/obj/
 **/.avalonia-build-tasks/
+**/__pycache__/
+**/*.py[cod]
 artifacts/
 packages/
 publish/

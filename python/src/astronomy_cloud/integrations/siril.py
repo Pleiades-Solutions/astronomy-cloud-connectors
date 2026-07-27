@@ -3,11 +3,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import shutil
 import sys
-from importlib import resources
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol
+
+from .._integration_assets import install_asset
 
 
 CONNECTION_TYPE = "SIRIL_PLUGIN"
@@ -21,17 +21,24 @@ class UploadClient(Protocol):
     def upload_file(self, path: str | os.PathLike[str], **kwargs: object) -> object: ...
 
 
-def install_scripts(destination_directory: str | os.PathLike[str]) -> tuple[Path, ...]:
+def install_scripts(
+    destination_directory: str | os.PathLike[str],
+    *,
+    setup_executable: str | os.PathLike[str] | None = None,
+) -> tuple[Path, ...]:
     """Install the Siril menu scripts in a configured Siril scripts directory."""
     destination = Path(destination_directory).expanduser()
-    destination.mkdir(parents=True, exist_ok=True)
-    assets = resources.files("astronomy_cloud").joinpath("assets").joinpath("siril")
     installed: list[Path] = []
     for name in _SCRIPT_NAMES:
         target = destination / name
-        with resources.as_file(assets.joinpath(name)) as source:
-            shutil.copyfile(source, target)
-        installed.append(target)
+        installed.append(
+            install_asset(
+                target,
+                ("assets", "siril", name),
+                setup_executable=setup_executable,
+                syntax="python",
+            )
+        )
     return tuple(installed)
 
 
@@ -128,7 +135,7 @@ def _sequence_paths(
             candidates.extend(Path(f"{base}{suffix}") for suffix in suffixes)
     for candidate in candidates:
         if candidate.is_file():
-            return (candidate.resolve(),)
+            return (candidate,)
     raise RuntimeError("The active Siril sequence is not backed by a finished file.")
 
 
@@ -154,7 +161,7 @@ def _require_finished_file(filename: str | None, message: str) -> Path:
     path = Path(filename).expanduser()
     if not path.is_file():
         raise RuntimeError(message)
-    return path.resolve()
+    return path
 
 
 def _relative_path(path: Path, working_directory: str | None) -> str:

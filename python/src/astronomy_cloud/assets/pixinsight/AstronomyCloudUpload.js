@@ -13,11 +13,13 @@
 #define TITLE "Astronomy Cloud Upload"
 #define VERSION "1.0.1"
 
+const SETUP_EXECUTABLE = "__ASTRONOMY_CLOUD_SETUP_EXECUTABLE__";
+
 function connectorInstallCommand()
 {
    return "python -m pip install \"astronomy-cloud @ "
         + "https://github.com/Pleiades-Solutions/"
-        + "astronomy-cloud-connectors/archive/refs/tags/v0.1.1.tar.gz"
+        + "astronomy-cloud-connectors/archive/refs/tags/v0.2.0.tar.gz"
         + "#subdirectory=python\"";
 }
 
@@ -83,6 +85,7 @@ function uploadFile( path, identity, importName )
 {
    let process = new ExternalProcess();
    let arguments = [
+      "--embedded-connector-cli", "PIXINSIGHT_PLUGIN",
       "--connection-type", "PIXINSIGHT_PLUGIN",
       "upload", path,
       "--source-type", "PIXINSIGHT_PLUGIN",
@@ -92,14 +95,14 @@ function uploadFile( path, identity, importName )
    ];
    try
    {
-      process.start( "astronomy-cloud", arguments );
+      process.start( SETUP_EXECUTABLE, arguments );
    }
    catch ( error )
    {
       throw new Error(
-         "The astronomy-cloud command could not be started. Install it with "
-         + connectorInstallCommand()
-         + " and make sure its executable directory is available in PATH. "
+         "The Astronomy Cloud connector could not be started. Re-run the "
+         + "signed Astronomy Cloud installer. For an advanced manual repair, "
+         + "install it with " + connectorInstallCommand() + ". "
          + error.toString()
       );
    }

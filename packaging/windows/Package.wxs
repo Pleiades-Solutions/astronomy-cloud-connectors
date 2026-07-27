@@ -2,7 +2,7 @@
   <Package
       Name="Astronomy Cloud Sync"
       Manufacturer="Pleiades Solutions"
-      Version="1.0.0"
+      Version="$(var.InstallerVersion)"
       UpgradeCode="861F208A-CA58-46C3-98E6-7CDB422A258F"
       Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer Astronomy Cloud Sync version is already installed." />
@@ -20,7 +20,15 @@
           <File
               Id="SyncGuiExecutable"
               Source="$(var.PublishDirectory)\gui\AstronomyCloud.Sync.exe"
-              KeyPath="yes" />
+              KeyPath="yes">
+            <Shortcut
+                Id="ApplicationStartMenuShortcut"
+                Name="Astronomy Cloud Sync"
+                Description="Synchronize astronomy captures with Astronomy Cloud"
+                Directory="ProgramMenuFolder"
+                Advertise="yes"
+                WorkingDirectory="INSTALLFOLDER" />
+          </File>
         </Component>
         <Component Id="LicenseComponent" Guid="*">
           <File
@@ -34,6 +42,36 @@
               Source="$(var.PublishDirectory)\install-user-background-sync.ps1"
               KeyPath="yes" />
         </Component>
+        <Directory Id="ConnectorsFolder" Name="connectors">
+          <Directory Id="NinaConnectorFolder" Name="nina">
+            <Component Id="NinaPluginArchiveComponent" Guid="*">
+              <File
+                  Id="NinaPluginArchive"
+                  Source="$(var.PublishDirectory)\connectors\nina\AstronomyCloud.NinaPlugin.zip"
+                  KeyPath="yes" />
+            </Component>
+            <Component Id="NinaPluginChecksumComponent" Guid="*">
+              <File
+                  Id="NinaPluginChecksum"
+                  Source="$(var.PublishDirectory)\connectors\nina\AstronomyCloud.NinaPlugin.zip.sha256"
+                  KeyPath="yes" />
+            </Component>
+          </Directory>
+          <Directory Id="SetupConnectorFolder" Name="setup">
+            <Component Id="SetupConnectorExecutableComponent" Guid="*">
+              <File
+                  Id="SetupConnectorExecutable"
+                  Source="$(var.PublishDirectory)\connectors\setup\astronomy-cloud-setup.exe"
+                  KeyPath="yes" />
+            </Component>
+            <Component Id="SetupConnectorChecksumComponent" Guid="*">
+              <File
+                  Id="SetupConnectorChecksum"
+                  Source="$(var.PublishDirectory)\connectors\setup\astronomy-cloud-setup.exe.sha256"
+                  KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
       </Directory>
     </StandardDirectory>
 
@@ -42,6 +80,23 @@
       <ComponentRef Id="SyncGuiComponent" />
       <ComponentRef Id="LicenseComponent" />
       <ComponentRef Id="BackgroundSyncInstallerComponent" />
+      <ComponentRef Id="NinaPluginArchiveComponent" />
+      <ComponentRef Id="NinaPluginChecksumComponent" />
+      <ComponentRef Id="SetupConnectorExecutableComponent" />
+      <ComponentRef Id="SetupConnectorChecksumComponent" />
     </Feature>
+
+    <CustomAction
+        Id="LaunchApplication"
+        FileRef="SyncGuiExecutable"
+        ExeCommand=""
+        Impersonate="yes"
+        Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom
+          Action="LaunchApplication"
+          After="InstallFinalize"
+          Condition="NOT Installed AND UILevel &gt;= 4" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

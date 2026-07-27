@@ -4,6 +4,9 @@
     <Platform>x64</Platform>
     <InstallerPlatform>x64</InstallerPlatform>
     <PublishDirectory Condition="'$(PublishDirectory)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\win-x64</PublishDirectory>
-    <DefineConstants>PublishDirectory=$(PublishDirectory)</DefineConstants>
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">0.0.0</InstallerVersion>
+    <InstallerArtifactName Condition="'$(InstallerArtifactName)' == ''">astronomy-cloud-sync-unsigned-local</InstallerArtifactName>
+    <OutputName>$(InstallerArtifactName)</OutputName>
+    <DefineConstants>PublishDirectory=$(PublishDirectory);InstallerVersion=$(InstallerVersion)</DefineConstants>
   </PropertyGroup>
 </Project>
