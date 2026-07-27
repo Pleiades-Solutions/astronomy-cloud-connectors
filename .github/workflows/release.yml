@@ -1,6 +1,9 @@
 name: Release signed Astronomy Cloud connectors
 
 "on":
+  pull_request:
+    branches:
+      - main
   push:
     tags:
       - "v*.*.*"
@@ -76,6 +79,7 @@ jobs:
         name: Validate release identity
         shell: bash
         env:
+          PYTHON_DIRECTORY: ${{ steps.paths.outputs.python }}
           REQUESTED_VERSION: ${{ inputs.version }}
           REQUESTED_PUBLISH: ${{ inputs.publish }}
         run: |
@@ -84,8 +88,15 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
             publish="true"
           else
-            version="$REQUESTED_VERSION"
-            publish="$REQUESTED_PUBLISH"
+            version="${REQUESTED_VERSION:-}"
+            if [[ -z "$version" ]]; then
+              version="$(
+                python3 -c \
+                  'import pathlib, sys, tomllib; print(tomllib.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["project"]["version"])' \
+                  "$PYTHON_DIRECTORY/pyproject.toml"
+              )"
+            fi
+            publish="${REQUESTED_PUBLISH:-false}"
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "The release version must contain three numeric parts." >&2
