@@ -5,10 +5,14 @@ param(
     [string]$PackageUrl = "",
     [string]$OutputDirectory = "",
     [switch]$SkipBuild,
-    [switch]$AllowUnsignedLocal
+    [switch]$AllowUnsignedLocal,
+    [switch]$VerifyExistingSignatures
 )
 
 $ErrorActionPreference = "Stop"
+if ($AllowUnsignedLocal -and $VerifyExistingSignatures) {
+    throw "AllowUnsignedLocal and VerifyExistingSignatures cannot be combined."
+}
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dotnetRoot = Split-Path -Parent $scriptRoot
 $project = Join-Path $dotnetRoot "src/AstronomyCloud.NinaPlugin/AstronomyCloud.NinaPlugin.csproj"
@@ -87,6 +91,15 @@ function Sign-And-VerifyPluginAssembly {
     if ($LASTEXITCODE -ne 0) {
         throw "Authenticode signing failed for $(Split-Path -Leaf $Path)."
     }
+    Assert-PluginAssemblySignature -Path $Path -SignTool $SignTool
+}
+
+function Assert-PluginAssemblySignature {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$SignTool
+    )
+
     & $SignTool verify /pa /all /v $Path
     if ($LASTEXITCODE -ne 0) {
         throw "Authenticode verification failed for $(Split-Path -Leaf $Path)."
@@ -99,8 +112,12 @@ function Sign-And-VerifyPluginAssembly {
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $publishDirectory, $stagingDirectory
-New-Item -ItemType Directory -Force -Path $publishDirectory, $stagingDirectory | Out-Null
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stagingDirectory
+if (-not $SkipBuild) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $publishDirectory
+}
+New-Item -ItemType Directory -Force -Path $publishDirectory, $stagingDirectory |
+    Out-Null
 
 if (-not $SkipBuild) {
     dotnet publish $project `
@@ -170,9 +187,6 @@ foreach ($requiredFile in $requiredFiles) {
 Copy-Item -LiteralPath $license -Destination (Join-Path $stagingDirectory "LICENSE")
 
 if (-not $AllowUnsignedLocal) {
-    if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_SHA1)) {
-        throw "WINDOWS_SIGNING_CERT_SHA1 is required for a release plugin. Use -AllowUnsignedLocal only for local builds."
-    }
     $signTool = Resolve-SignTool
     $signedAssemblies = Get-ChildItem `
         -Path $stagingDirectory `
@@ -181,11 +195,22 @@ if (-not $AllowUnsignedLocal) {
     if (-not $signedAssemblies) {
         throw "No Astronomy Cloud plugin assembly was available for signing."
     }
-    $signedAssemblies | ForEach-Object {
-        Sign-And-VerifyPluginAssembly `
-            -Path $_.FullName `
-            -SignTool $signTool `
-            -Thumbprint $env:WINDOWS_SIGNING_CERT_SHA1
+    if ($VerifyExistingSignatures) {
+        $signedAssemblies | ForEach-Object {
+            Assert-PluginAssemblySignature `
+                -Path $_.FullName `
+                -SignTool $signTool
+        }
+    } else {
+        if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_SHA1)) {
+            throw "WINDOWS_SIGNING_CERT_SHA1 is required unless existing Artifact Signing signatures are being verified."
+        }
+        $signedAssemblies | ForEach-Object {
+            Sign-And-VerifyPluginAssembly `
+                -Path $_.FullName `
+                -SignTool $signTool `
+                -Thumbprint $env:WINDOWS_SIGNING_CERT_SHA1
+        }
     }
 } else {
     Write-Warning "Creating an explicitly unsigned local N.I.N.A. package; it is not a release artifact."
