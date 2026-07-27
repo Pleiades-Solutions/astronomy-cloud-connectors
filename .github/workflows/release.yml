@@ -12,7 +12,7 @@ name: Release signed Astronomy Cloud connectors
       version:
         description: Three-part connector version
         required: true
-        default: "0.2.1"
+        default: "0.2.2"
       publish:
         description: Publish a signed beta release
         type: boolean
@@ -1126,12 +1126,12 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          local_tag_object="$(git rev-parse "$TAG")"
+          local_tag_object="$(git rev-parse "refs/tags/$TAG")"
           remote_tag_object="$(
             git ls-remote --exit-code origin "refs/tags/$TAG" |
               awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
           )"
-          if [[ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA"
+          if [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$GITHUB_SHA"
               || "$remote_tag_object" != "$local_tag_object" ]]; then
             echo "The release tag changed before publication." >&2
             exit 1
@@ -1266,8 +1266,8 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          local_tag_object="$(git rev-parse "$TAG")"
-          local_commit="$(git rev-parse "$TAG^{commit}")"
+          local_tag_object="$(git rev-parse "refs/tags/$TAG")"
+          local_commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
           remote_tag_object="$(
             git ls-remote --exit-code origin "refs/tags/$TAG" |
               awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }'
