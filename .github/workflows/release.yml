@@ -12,7 +12,7 @@ name: Release signed Astronomy Cloud connectors
       version:
         description: Three-part connector version
         required: true
-        default: "0.2.3"
+        default: "0.2.4"
       publish:
         description: Publish a signed beta release
         type: boolean
@@ -1352,8 +1352,8 @@ jobs:
             gh api \
               --paginate \
               --slurp \
-              "/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq \
+              "/repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -r \
                 'add | [.[] | select(.draft == false and .prerelease == true)] | sort_by(.published_at) | last | .tag_name'
           )"
           if [[ "$newest_beta" == "$TAG" ]]; then
