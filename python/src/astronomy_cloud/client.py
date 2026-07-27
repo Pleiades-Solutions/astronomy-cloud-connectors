@@ -310,10 +310,39 @@ class AstronomyCloudClient:
             authenticated=True,
         )
 
+    def create_ingestion_batch(
+        self,
+        idempotency_key: str | None = None,
+    ) -> str:
+        value = self._request_json(
+            "POST",
+            "/ingestion-batches",
+            body={"idempotencyKey": idempotency_key or str(uuid.uuid4())},
+            authenticated=True,
+        )
+        batch = value.get("batch")
+        if not isinstance(batch, Mapping):
+            raise ValueError("Astronomy Cloud returned an invalid ingestion batch.")
+        batch_id = batch.get("id")
+        if not isinstance(batch_id, str) or not batch_id:
+            raise ValueError("Astronomy Cloud returned an invalid ingestion batch.")
+        return batch_id
+
+    def close_ingestion_batch(self, batch_id: str) -> None:
+        self._request_json(
+            "POST",
+            f"/ingestion-batches/{batch_id}/close",
+            body={"reason": "CLIENT"},
+            authenticated=True,
+        )
+
     def prepare_import(
         self,
         source: ImportSource,
         destination: ImportDestination | None = None,
+        *,
+        ingestion_batch_id: str | None = None,
+        ingestion_stream_key: str | None = None,
     ) -> ImportPreparation:
         if source.type != self.connection_type:
             raise ValueError(
@@ -325,6 +354,18 @@ class AstronomyCloudClient:
             body={
                 "source": source.to_json(),
                 "destination": destination.to_json() if destination else None,
+                **(
+                    {
+                        "ingestion": selection,
+                    }
+                    if (
+                        selection := _ingestion_selection(
+                            ingestion_batch_id,
+                            ingestion_stream_key,
+                        )
+                    )
+                    else {}
+                ),
             },
             authenticated=True,
         )
@@ -419,9 +460,12 @@ class AstronomyCloudClient:
         sidecar_metadata: Mapping[str, JsonValue] | None = None,
         project_id: str | None = None,
         session_id: str | None = None,
+        ingestion_batch_id: str | None = None,
+        ingestion_stream_key: str | None = None,
         progress: Callable[[int, int], None] | None = None,
         _delete_source_on_completion: bool = False,
     ) -> UploadResult:
+        _ingestion_selection(ingestion_batch_id, ingestion_stream_key)
         resolved_source_type = connection_type_value(
             source_type or self.connection_type,
         )
@@ -468,7 +512,12 @@ class AstronomyCloudClient:
                     upload=None,
                 ),
             )
-        return self._run_transfer(transfer, progress=progress)
+        return self._run_transfer(
+            transfer,
+            progress=progress,
+            ingestion_batch_id=ingestion_batch_id,
+            ingestion_stream_key=ingestion_stream_key,
+        )
 
     def resume_pending(
         self,
@@ -507,6 +556,8 @@ class AstronomyCloudClient:
         transfer: TransferRecord,
         *,
         progress: Callable[[int, int], None] | None,
+        ingestion_batch_id: str | None = None,
+        ingestion_stream_key: str | None = None,
     ) -> UploadResult:
         path = Path(transfer.candidate.file_path)
         try:
@@ -528,10 +579,22 @@ class AstronomyCloudClient:
                     checksum_sha256=checksum,
                 ),
             )
-            preparation = self.prepare_import(
-                transfer.candidate.to_source(checksum),
-                transfer.candidate.destination,
+            automatic_batch_id = (
+                self.create_ingestion_batch()
+                if ingestion_batch_id is None and ingestion_stream_key is None
+                else None
             )
+            selected_batch_id = ingestion_batch_id or automatic_batch_id
+            try:
+                preparation = self.prepare_import(
+                    transfer.candidate.to_source(checksum),
+                    transfer.candidate.destination,
+                    ingestion_batch_id=selected_batch_id,
+                    ingestion_stream_key=ingestion_stream_key,
+                )
+            finally:
+                if automatic_batch_id is not None:
+                    self.close_ingestion_batch(automatic_batch_id)
             resolved_destination = preparation.destination
             if preparation.asset_id is not None and preparation.upload is None:
                 transfer = self._store.save(
@@ -855,6 +918,27 @@ def _normalize_base_url(value: str) -> str:
             "The Astronomy Cloud base URL must be an absolute HTTP(S) URL."
         )
     return value.strip().rstrip("/")
+
+
+def _ingestion_selection(
+    batch_id: str | None,
+    stream_key: str | None,
+) -> dict[str, str] | None:
+    if batch_id is not None and stream_key is not None:
+        raise ValueError(
+            "Choose either an ingestion batch or an ingestion stream, not both."
+        )
+    if batch_id is not None:
+        normalized = batch_id.strip()
+        if not normalized or len(normalized) > 191:
+            raise ValueError("The ingestion batch identifier is invalid.")
+        return {"batchId": normalized}
+    if stream_key is not None:
+        normalized = stream_key.strip()
+        if not normalized or len(normalized) > 512:
+            raise ValueError("The ingestion stream key is invalid.")
+        return {"streamKey": normalized}
+    return None
 
 
 def _optional_integer(value: object) -> int | None:

@@ -70,7 +70,7 @@ internal static class SyncReleaseDefaults
             && configured.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
                 ? configured
                 : new Uri(
-                    "https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/latest/download/update-manifest.json");
+                    "https://api.github.com/repos/Pleiades-Solutions/astronomy-cloud-connectors/releases?per_page=20");
     }
 
     private static string? ReadEmbeddedPublicKey()

@@ -193,7 +193,8 @@ if ($FinalizeExternalMsi) {
 }
 
 if (-not (Test-Path (Join-Path $artifacts "cli/astronomy-cloud-sync.exe")) -or
-    -not (Test-Path (Join-Path $artifacts "gui/AstronomyCloud.Sync.exe"))) {
+    -not (Test-Path (Join-Path $artifacts "gui/AstronomyCloud.Sync.exe")) -or
+    -not (Test-Path (Join-Path $artifacts "updater/AstronomyCloud.Sync.Updater.exe"))) {
     throw "Windows publish output is incomplete. Run publish-all.ps1 first."
 }
 
@@ -227,6 +228,7 @@ if (-not $AllowUnsignedLocal -and
 }
 Assert-X64Executable (Join-Path $artifacts "cli/astronomy-cloud-sync.exe")
 Assert-X64Executable (Join-Path $artifacts "gui/AstronomyCloud.Sync.exe")
+Assert-X64Executable (Join-Path $artifacts "updater/AstronomyCloud.Sync.Updater.exe")
 if (-not [string]::IsNullOrWhiteSpace($SetupExecutablePath)) {
     Assert-X64Executable $SetupExecutablePath
 }
@@ -260,6 +262,7 @@ Remove-Item `
     -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $artifacts "cli") $staging -Recurse -Force
 Copy-Item (Join-Path $artifacts "gui") $staging -Recurse -Force
+Copy-Item (Join-Path $artifacts "updater") $staging -Recurse -Force
 Copy-Item (Join-Path $dotnetRoot "LICENSE") (Join-Path $staging "LICENSE")
 Copy-Item `
     (Join-Path $scriptRoot "install-windows-service.ps1") `

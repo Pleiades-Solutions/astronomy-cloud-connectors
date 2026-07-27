@@ -46,6 +46,7 @@ public static class ConnectorApiRoutes
     public const string Connections = $"{ApiPrefix}/connections";
     public const string Heartbeat = $"{ApiPrefix}/connections/heartbeat";
     public const string ImportsPrepare = $"{ApiPrefix}/imports/prepare";
+    public const string IngestionBatches = $"{ApiPrefix}/ingestion-batches";
     public const string Projects = $"{ApiPrefix}/projects";
     public const string Capabilities = $"{ApiPrefix}/capabilities";
 
@@ -58,6 +59,9 @@ public static class ConnectorApiRoutes
         $"{tusUrl.TrimEnd('/')}/multipart/complete";
 
     public static string FinalizeUpload(string tusUrl) => $"{tusUrl.TrimEnd('/')}/finalize";
+
+    public static string CloseIngestionBatch(string batchId) =>
+        $"{IngestionBatches}/{Uri.EscapeDataString(batchId)}/close";
 }
 
 public sealed record ConnectorClientOptions
@@ -216,6 +220,18 @@ public sealed record PrepareImportRequest
 
     [JsonPropertyName("destination")]
     public ImportDestination? Destination { get; init; }
+
+    [JsonPropertyName("ingestion")]
+    public IngestionSelection? Ingestion { get; init; }
+}
+
+public sealed record IngestionSelection
+{
+    [JsonPropertyName("batchId")]
+    public string? BatchId { get; init; }
+
+    [JsonPropertyName("streamKey")]
+    public string? StreamKey { get; init; }
 }
 
 public sealed record PreparedUpload
@@ -237,6 +253,9 @@ public sealed record PreparedUpload
 
     [JsonPropertyName("uploadToken")]
     public required string UploadToken { get; init; }
+
+    [JsonPropertyName("ingestionBatchId")]
+    public string? IngestionBatchId { get; init; }
 
     [JsonPropertyName("headers")]
     public IReadOnlyDictionary<string, string> Headers { get; init; } =
@@ -262,6 +281,9 @@ public sealed record ImportPreparation
 
     [JsonPropertyName("assetId")]
     public string? AssetId { get; init; }
+
+    [JsonPropertyName("ingestionBatchId")]
+    public string? IngestionBatchId { get; init; }
 }
 
 internal sealed record PrepareImportResponse

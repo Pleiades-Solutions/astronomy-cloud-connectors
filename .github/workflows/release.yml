@@ -119,7 +119,7 @@ jobs:
             exit 1
           fi
           base_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/download/$tag"
-          update_manifest_url="https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/latest/download/update-manifest.json"
+          update_manifest_url="https://api.github.com/repos/Pleiades-Solutions/astronomy-cloud-connectors/releases?per_page=20"
           sigstore_identity="https://github.com/$GITHUB_WORKFLOW_REF"
           tag_object=""
           if [[ "$publish" == "true" ]]; then
@@ -368,6 +368,7 @@ jobs:
           try {
               @(
                   "AstronomyCloud.Sync.exe",
+                  "AstronomyCloud.Sync.Updater.exe",
                   "astronomy-cloud-sync.exe",
                   "connectors/setup/astronomy-cloud-setup.exe",
                   "connectors/setup/astronomy-cloud-setup.exe.sha256",
@@ -517,6 +518,7 @@ jobs:
           $files = @(
               (Resolve-Path "artifacts/win-x64/cli/astronomy-cloud-sync.exe").Path
               (Resolve-Path "artifacts/win-x64/gui/AstronomyCloud.Sync.exe").Path
+              (Resolve-Path "artifacts/win-x64/updater/AstronomyCloud.Sync.Updater.exe").Path
               (Resolve-Path $setup).Path
           )
           $files += Get-ChildItem `

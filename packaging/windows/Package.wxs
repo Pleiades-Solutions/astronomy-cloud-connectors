@@ -30,6 +30,12 @@
                 WorkingDirectory="INSTALLFOLDER" />
           </File>
         </Component>
+        <Component Id="SyncUpdaterComponent" Guid="*">
+          <File
+              Id="SyncUpdaterExecutable"
+              Source="$(var.PublishDirectory)\updater\AstronomyCloud.Sync.Updater.exe"
+              KeyPath="yes" />
+        </Component>
         <Component Id="LicenseComponent" Guid="*">
           <File
               Id="LicenseFile"
@@ -78,6 +84,7 @@
     <Feature Id="Complete" Title="Astronomy Cloud Sync" Level="1">
       <ComponentRef Id="SyncCliComponent" />
       <ComponentRef Id="SyncGuiComponent" />
+      <ComponentRef Id="SyncUpdaterComponent" />
       <ComponentRef Id="LicenseComponent" />
       <ComponentRef Id="BackgroundSyncInstallerComponent" />
       <ComponentRef Id="NinaPluginArchiveComponent" />

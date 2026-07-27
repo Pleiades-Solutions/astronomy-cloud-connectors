@@ -88,4 +88,18 @@ for rid in "${rids[@]}"; do
     -p:FileVersion="$version.0" \
     ${update_key_property[@]+"${update_key_property[@]}"} \
     ${update_manifest_property[@]+"${update_manifest_property[@]}"}
+
+  "$dotnet_command" publish \
+    src/AstronomyCloud.Sync.Updater/AstronomyCloud.Sync.Updater.csproj \
+    --configuration "$configuration" \
+    --runtime "$rid" \
+    --self-contained true \
+    --output "$output_root/$rid/updater" \
+    -p:PublishSingleFile=true \
+    -p:PublishTrimmed=false \
+    -p:DebugType=None \
+    -p:DebugSymbols=false \
+    -p:Version="$version" \
+    -p:AssemblyVersion="$version.0" \
+    -p:FileVersion="$version.0"
 done

@@ -102,6 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("--sidecar-metadata", type=_json_mapping)
     upload.add_argument("--project-id")
     upload.add_argument("--session-id")
+    upload.add_argument("--ingestion-batch-id")
+    upload.add_argument("--ingestion-stream-key")
     upload.add_argument("--json", action="store_true")
 
     resume = commands.add_parser(
@@ -225,6 +227,8 @@ def _run(arguments: argparse.Namespace, client: AstronomyCloudClient) -> int:
             sidecar_metadata=arguments.sidecar_metadata,
             project_id=arguments.project_id,
             session_id=arguments.session_id,
+            ingestion_batch_id=arguments.ingestion_batch_id,
+            ingestion_stream_key=arguments.ingestion_stream_key,
         )
         value = _upload_result(result)
         if arguments.json:
