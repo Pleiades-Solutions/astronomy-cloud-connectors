@@ -20,7 +20,15 @@
           <File
               Id="SyncGuiExecutable"
               Source="$(var.PublishDirectory)\gui\AstronomyCloud.Sync.exe"
-              KeyPath="yes" />
+              KeyPath="yes">
+            <Shortcut
+                Id="ApplicationStartMenuShortcut"
+                Name="Astronomy Cloud Sync"
+                Description="Synchronize astronomy captures with Astronomy Cloud"
+                Directory="ProgramMenuFolder"
+                Advertise="yes"
+                WorkingDirectory="INSTALLFOLDER" />
+          </File>
         </Component>
         <Component Id="LicenseComponent" Guid="*">
           <File
@@ -67,27 +75,6 @@
       </Directory>
     </StandardDirectory>
 
-    <StandardDirectory Id="CommonProgramsFolder">
-      <Directory Id="ApplicationProgramsFolder" Name="Astronomy Cloud Sync">
-        <Component Id="ApplicationShortcutComponent" Guid="*">
-          <Shortcut
-              Id="ApplicationStartMenuShortcut"
-              Name="Astronomy Cloud Sync"
-              Description="Synchronize astronomy captures with Astronomy Cloud"
-              Target="[INSTALLFOLDER]AstronomyCloud.Sync.exe"
-              WorkingDirectory="INSTALLFOLDER" />
-          <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
-          <RegistryValue
-              Root="HKLM"
-              Key="Software\Pleiades Solutions\Astronomy Cloud Sync"
-              Name="Installed"
-              Type="integer"
-              Value="1"
-              KeyPath="yes" />
-        </Component>
-      </Directory>
-    </StandardDirectory>
-
     <Feature Id="Complete" Title="Astronomy Cloud Sync" Level="1">
       <ComponentRef Id="SyncCliComponent" />
       <ComponentRef Id="SyncGuiComponent" />
@@ -97,7 +84,6 @@
       <ComponentRef Id="NinaPluginChecksumComponent" />
       <ComponentRef Id="SetupConnectorExecutableComponent" />
       <ComponentRef Id="SetupConnectorChecksumComponent" />
-      <ComponentRef Id="ApplicationShortcutComponent" />
     </Feature>
 
     <CustomAction
