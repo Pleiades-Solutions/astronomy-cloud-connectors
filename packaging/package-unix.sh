@@ -254,7 +254,7 @@ package_macos() (
   local dmg_root="$work/dmg"
   mkdir -p \
     "$app/MacOS" \
-    "$app/MacOS/connectors/setup" \
+    "$app/Resources/connectors/setup" \
     "$app/Resources/bin" \
     "$dmg_root"
   cp -R "$artifacts_root/$rid/gui/." "$app/MacOS/"
@@ -273,8 +273,8 @@ package_macos() (
   if [[ -n "$setup_executable" ]]; then
     verify_macos_architecture "$setup_executable" "$rid"
     cp "$setup_executable" \
-      "$app/MacOS/connectors/setup/astronomy-cloud-setup"
-    chmod 755 "$app/MacOS/connectors/setup/astronomy-cloud-setup"
+      "$app/Resources/connectors/setup/astronomy-cloud-setup"
+    chmod 755 "$app/Resources/connectors/setup/astronomy-cloud-setup"
   fi
   /usr/libexec/PlistBuddy \
     -c "Set :CFBundleShortVersionString $version" \
@@ -297,7 +297,7 @@ package_macos() (
     done < <(find "$app" -type f -print0)
   fi
   if [[ -n "$setup_executable" ]]; then
-    write_sha256 "$app/MacOS/connectors/setup/astronomy-cloud-setup"
+    write_sha256 "$app/Resources/connectors/setup/astronomy-cloud-setup"
   fi
   if [[ "$release_mode" == "release" ]]; then
     sign_macos_file "$work/Astronomy Cloud Sync.app"

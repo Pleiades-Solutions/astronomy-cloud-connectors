@@ -607,6 +607,14 @@ internal sealed class DesktopIntegrationSetup
                 "connectors",
                 "setup",
                 executableName),
+            Path.GetFullPath(
+                Path.Combine(
+                    AppContext.BaseDirectory,
+                    "..",
+                    "Resources",
+                    "connectors",
+                    "setup",
+                    executableName)),
         };
         return candidates
             .Distinct(StringComparer.OrdinalIgnoreCase)
