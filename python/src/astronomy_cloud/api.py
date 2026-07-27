@@ -36,6 +36,8 @@ def upload_file(
     sidecar_metadata: Mapping[str, JsonValue] | None = None,
     project_id: str | None = None,
     session_id: str | None = None,
+    ingestion_batch_id: str | None = None,
+    ingestion_stream_key: str | None = None,
     timeout: float = 120,
     upload_timeout: float = 900,
     max_attempts: int = 5,
@@ -70,6 +72,8 @@ def upload_file(
             sidecar_metadata=sidecar_metadata,
             project_id=project_id,
             session_id=session_id,
+            ingestion_batch_id=ingestion_batch_id,
+            ingestion_stream_key=ingestion_stream_key,
             _delete_source_on_completion=_delete_source_on_completion,
         )
     finally:

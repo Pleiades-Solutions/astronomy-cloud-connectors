@@ -11,6 +11,8 @@ public sealed record UploadCoordinatorOptions
     public TimeSpan IdlePollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
     public int RequestAttempts { get; init; } = 5;
+
+    public string IngestionStreamKey { get; init; } = "connector-continuous";
 }
 
 public sealed class UploadCoordinator
@@ -34,6 +36,13 @@ public sealed class UploadCoordinator
         if (this.options.WorkerCount is < 1 or > 16)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "WorkerCount must be 1 through 16.");
+        }
+        if (string.IsNullOrWhiteSpace(this.options.IngestionStreamKey)
+            || this.options.IngestionStreamKey.Length > 512)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                "The ingestion stream key must contain 1 through 512 characters.");
         }
 
         this.logger = logger ?? NullConnectorLogger.Instance;
@@ -167,6 +176,10 @@ public sealed class UploadCoordinator
                 {
                     Source = transfer.Candidate.ToSourceDescriptor(checksum),
                     Destination = transfer.Candidate.Destination,
+                    Ingestion = new IngestionSelection
+                    {
+                        StreamKey = options.IngestionStreamKey,
+                    },
                 },
                 cancellationToken).ConfigureAwait(false);
             if (preparation.AssetId is not null && preparation.Upload is null)

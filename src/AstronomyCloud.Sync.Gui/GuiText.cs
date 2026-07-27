@@ -32,6 +32,22 @@ internal static class GuiText
         Pick("Resume uploads", "Reprendre les envois");
     public static string RetryUploads =>
         Pick("Try failed uploads again", "Réessayer les envois en échec");
+    public static string InstallUpdate =>
+        Pick("Install update", "Installer la mise à jour");
+    public static string PostponeUpdate =>
+        Pick("Later", "Plus tard");
+    public static string DownloadingUpdate =>
+        Pick(
+            "Downloading and verifying the update…",
+            "Téléchargement et vérification de la mise à jour…");
+    public static string InstallingUpdate =>
+        Pick(
+            "The updater is ready. Astronomy Cloud Sync will close, update, and reopen automatically.",
+            "Le programme de mise à jour est prêt. Astronomy Cloud Sync va se fermer, se mettre à jour et se rouvrir automatiquement.");
+    public static string UpdateFailed =>
+        Pick(
+            "The update could not be prepared. Check your internet connection and try again.",
+            "Impossible de préparer la mise à jour. Vérifiez votre connexion Internet puis réessayez.");
     public static string Intro =>
         Pick(
             "Save your astronomy captures automatically. Setup takes only a minute.",
@@ -258,6 +274,11 @@ internal static class GuiText
         IsFrench
             ? $"Saisissez le code {code} dans votre navigateur."
             : $"Enter code {code} in your browser.";
+
+    public static string UpdateAvailable(string version) =>
+        IsFrench
+            ? $"La version {version} d’Astronomy Cloud Sync est disponible. Voulez-vous l’installer maintenant ?"
+            : $"Astronomy Cloud Sync {version} is available. Would you like to install it now?";
 
     public static string PreviewReady(long fileCount, string size)
     {

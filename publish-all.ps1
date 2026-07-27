@@ -90,6 +90,12 @@ try {
             --output "$outputRoot/$rid/gui" `
             @commonArguments
         if ($LASTEXITCODE -ne 0) { throw "GUI publication failed for $rid" }
+
+        & $dotnetCommand publish `
+            "src/AstronomyCloud.Sync.Updater/AstronomyCloud.Sync.Updater.csproj" `
+            --output "$outputRoot/$rid/updater" `
+            @commonArguments
+        if ($LASTEXITCODE -ne 0) { throw "Updater publication failed for $rid" }
     }
 } finally {
     Pop-Location

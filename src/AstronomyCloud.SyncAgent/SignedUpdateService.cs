@@ -42,6 +42,27 @@ internal sealed record SignedUpdateEnvelope
     public required string SignatureBase64 { get; init; }
 }
 
+internal sealed record GitHubUpdateRelease
+{
+    [JsonPropertyName("tag_name")]
+    public required string TagName { get; init; }
+
+    [JsonPropertyName("draft")]
+    public bool Draft { get; init; }
+
+    [JsonPropertyName("assets")]
+    public IReadOnlyList<GitHubUpdateAsset> Assets { get; init; } = [];
+}
+
+internal sealed record GitHubUpdateAsset
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("browser_download_url")]
+    public required Uri DownloadUrl { get; init; }
+}
+
 public sealed class SignedUpdateService : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -57,6 +78,8 @@ public sealed class SignedUpdateService : IDisposable
             ? new HttpClient()
             : new HttpClient(handler, disposeHandler: false);
         httpClient.Timeout = TimeSpan.FromMinutes(30);
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "AstronomyCloudSyncUpdater/1.0");
     }
 
     public async Task<SyncUpdateManifest> FetchVerifiedManifestAsync(
@@ -65,8 +88,11 @@ public sealed class SignedUpdateService : IDisposable
         CancellationToken cancellationToken = default)
     {
         RequireHttps(manifestUri);
-        using var response = await httpClient.GetAsync(
+        var resolved = await ResolveManifestUriAsync(
             manifestUri,
+            cancellationToken).ConfigureAwait(false);
+        using var response = await httpClient.GetAsync(
+            resolved.Uri,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -103,6 +129,13 @@ public sealed class SignedUpdateService : IDisposable
 
         var manifest = JsonSerializer.Deserialize<SyncUpdateManifest>(payload, JsonOptions)
             ?? throw new InvalidDataException("The signed update manifest is empty.");
+        _ = ParseReleaseVersion(manifest.Version);
+        if (resolved.Version is not null
+            && !manifest.Version.Equals(resolved.Version, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The signed update version does not match the selected release.");
+        }
         foreach (var artifact in manifest.Artifacts)
         {
             RequireHttps(artifact.Url);
@@ -132,7 +165,8 @@ public sealed class SignedUpdateService : IDisposable
         Directory.CreateDirectory(destinationDirectory);
         var destination = Path.Combine(
             Path.GetFullPath(destinationDirectory),
-            $"astronomy-cloud-sync-{manifest.Version}-{runtimeIdentifier}.update");
+            $"astronomy-cloud-sync-{manifest.Version}-{runtimeIdentifier}"
+            + UpdateArtifactExtension(runtimeIdentifier, artifact.Url));
         var temporary = $"{destination}.{Guid.NewGuid():N}.tmp";
         try
         {
@@ -197,6 +231,9 @@ public sealed class SignedUpdateService : IDisposable
 
     public void Dispose() => httpClient.Dispose();
 
+    public static bool IsNewerVersion(string candidate, string current) =>
+        ParseReleaseVersion(candidate) > ParseReleaseVersion(current);
+
     private static string CurrentRuntimeIdentifier()
     {
         var os = OperatingSystem.IsWindows()
@@ -218,6 +255,110 @@ public sealed class SignedUpdateService : IDisposable
 
     private static bool IsSha256(string value) =>
         value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    private async Task<(Uri Uri, string? Version)> ResolveManifestUriAsync(
+        Uri manifestUri,
+        CancellationToken cancellationToken)
+    {
+        if (!manifestUri.Host.Equals(
+                "api.github.com",
+                StringComparison.OrdinalIgnoreCase)
+            || !manifestUri.AbsolutePath.Equals(
+                "/repos/Pleiades-Solutions/astronomy-cloud-connectors/releases",
+                StringComparison.Ordinal))
+        {
+            return (manifestUri, null);
+        }
+
+        using var response = await httpClient.GetAsync(
+            manifestUri,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken).ConfigureAwait(false);
+        var releases = await JsonSerializer.DeserializeAsync<
+                IReadOnlyList<GitHubUpdateRelease>>(
+                stream,
+                JsonOptions,
+                cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidDataException("The update release feed is empty.");
+        foreach (var candidate in releases
+                     .Where(release => !release.Draft)
+                     .Select(release => (
+                         Release: release,
+                         Version: TryParseReleaseTag(release.TagName)))
+                     .Where(candidate => candidate.Version is not null)
+                     .OrderByDescending(candidate => candidate.Version))
+        {
+            var version = candidate.Version!.ToString(3);
+            var asset = candidate.Release.Assets.SingleOrDefault(item =>
+                item.Name.Equals(
+                    "update-manifest.json",
+                    StringComparison.Ordinal));
+            if (asset is null)
+            {
+                continue;
+            }
+
+            var expected = new Uri(
+                $"https://github.com/Pleiades-Solutions/astronomy-cloud-connectors/releases/download/v{version}/update-manifest.json");
+            if (asset.DownloadUrl != expected)
+            {
+                throw new InvalidDataException(
+                    "The update release feed contains an unexpected manifest URL.");
+            }
+
+            return (asset.DownloadUrl, version);
+        }
+
+        throw new InvalidDataException(
+            "No published Astronomy Cloud update manifest is available.");
+    }
+
+    private static Version ParseReleaseVersion(string value)
+    {
+        if (!Version.TryParse(value, out var version)
+            || version.Major < 0
+            || version.Minor < 0
+            || version.Build < 0
+            || version.Revision >= 0)
+        {
+            throw new InvalidDataException(
+                "Update versions must contain exactly three numeric parts.");
+        }
+
+        return version;
+    }
+
+    private static Version? TryParseReleaseTag(string value) =>
+        value.StartsWith('v')
+        && Version.TryParse(value[1..], out var version)
+        && version.Build >= 0
+        && version.Revision < 0
+            ? version
+            : null;
+
+    private static string UpdateArtifactExtension(string runtimeIdentifier, Uri uri)
+    {
+        var expected = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal)
+            ? ".msi"
+            : runtimeIdentifier.StartsWith("osx-", StringComparison.Ordinal)
+                ? ".dmg"
+                : runtimeIdentifier.StartsWith("linux-", StringComparison.Ordinal)
+                    ? ".deb"
+                    : throw new PlatformNotSupportedException();
+        if (!Path.GetExtension(uri.AbsolutePath).Equals(
+                expected,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "The update artifact format does not match the current platform.");
+        }
+
+        return expected;
+    }
 
     private static void RequireHttps(Uri uri)
     {

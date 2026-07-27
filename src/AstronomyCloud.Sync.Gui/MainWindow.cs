@@ -5,6 +5,7 @@ using AstronomyCloud.SyncAgent;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -13,13 +14,26 @@ namespace AstronomyCloud.Sync.Gui;
 
 public sealed class MainWindow : Window
 {
+    private static readonly IBrush PageBackground = Brush("#080D1A");
+    private static readonly IBrush Surface = Brush("#11182A");
+    private static readonly IBrush SurfaceRaised = Brush("#172139");
+    private static readonly IBrush BorderColor = Brush("#263451");
+    private static readonly IBrush PrimaryText = Brush("#F7F9FF");
+    private static readonly IBrush SecondaryText = Brush("#A9B5CF");
+    private static readonly IBrush Accent = Brush("#6C8CFF");
+    private static readonly IBrush AccentStrong = Brush("#496EF0");
+    private static readonly IBrush Success = Brush("#54D6A0");
+    private static readonly IBrush Warning = Brush("#FFCA6A");
+    private static readonly IBrush Danger = Brush("#FF7588");
     private readonly TextBlock connectionStatus = new();
     private readonly TextBlock integrationStatus = new();
     private readonly TextBlock transferStatus = new();
     private readonly TextBlock previewStatus = new();
     private readonly TextBlock backgroundStatus = new();
     private readonly TextBlock backgroundErrorText = new();
+    private readonly TextBlock updateStatus = new();
     private readonly Border backgroundErrorBanner = new() { IsVisible = false };
+    private readonly Border updateBanner = new() { IsVisible = false };
     private readonly StackPanel roots = new() { Spacing = 8 };
     private readonly StackPanel integrationList = new() { Spacing = 8 };
     private readonly Button connectButton = new() { Content = GuiText.ConnectAccount };
@@ -43,9 +57,19 @@ public sealed class MainWindow : Window
     };
     private readonly Button pauseButton = new() { Content = GuiText.PauseUploads };
     private readonly Button retryButton = new() { Content = GuiText.RetryUploads };
+    private readonly Button installUpdateButton = new()
+    {
+        Content = GuiText.InstallUpdate,
+    };
+    private readonly Button postponeUpdateButton = new()
+    {
+        Content = GuiText.PostponeUpdate,
+    };
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DesktopIntegrationSetup integrationSetup = new();
     private readonly BackgroundSyncManager backgroundSync = new();
+    private readonly DesktopUpdateCoordinator updates = new();
     private readonly CancellationTokenSource lifetimeCancellation = new();
     private SyncAgentHost? agent;
     private IReadOnlyList<DesktopIntegration> detectedIntegrations = [];
@@ -58,14 +82,19 @@ public sealed class MainWindow : Window
     private bool interactiveEnabled;
     private bool closeInProgress;
     private bool closeAllowed;
+    private bool updateCheckInProgress;
+    private bool updateInProgress;
+    private SyncUpdateManifest? availableUpdate;
 
     public MainWindow()
     {
         Title = GuiText.AppName;
-        Width = 820;
-        Height = 760;
-        MinWidth = 620;
-        MinHeight = 480;
+        Width = 980;
+        Height = 820;
+        MinWidth = 680;
+        MinHeight = 560;
+        Background = PageBackground;
+        ConfigureButtons();
         Content = BuildContent();
         Opened += OnOpened;
         Closing += OnClosing;
@@ -76,102 +105,294 @@ public sealed class MainWindow : Window
         installAllIntegrationsButton.Click += InstallAllIntegrationsClicked;
         pauseButton.Click += PauseClicked;
         retryButton.Click += RetryClicked;
+        installUpdateButton.Click += InstallUpdateClicked;
+        postponeUpdateButton.Click += PostponeUpdateClicked;
         statusTimer.Tick += RefreshStatus;
+        updateTimer.Tick += CheckForUpdatesTick;
     }
 
     private Control BuildContent()
     {
         var panel = new StackPanel
         {
-            Margin = new Thickness(28),
-            Spacing = 14,
+            Margin = new Thickness(32, 28, 32, 40),
+            Spacing = 16,
+            MaxWidth = 940,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        panel.Children.Add(
-            new TextBlock
+        panel.Children.Add(BuildHeader());
+        updateStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        updateStatus.Foreground = PrimaryText;
+        updateBanner.Padding = new Thickness(18);
+        updateBanner.CornerRadius = new CornerRadius(14);
+        updateBanner.Background = Brush("#18254B");
+        updateBanner.BorderThickness = new Thickness(1);
+        updateBanner.BorderBrush = Accent;
+        updateBanner.Child = new StackPanel
+        {
+            Spacing = 12,
+            Children =
             {
-                Text = GuiText.AppName,
-                FontSize = 28,
-                FontWeight = Avalonia.Media.FontWeight.SemiBold,
-            });
-        panel.Children.Add(
-            new TextBlock
-            {
-                Text = GuiText.Intro,
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                Opacity = 0.75,
-            });
-        panel.Children.Add(
-            new Border
-            {
-                Padding = new Thickness(12),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                BorderBrush = Avalonia.Media.Brushes.Gray,
-                Child = new TextBlock
-                {
-                    Text = GuiText.AdditiveSafety,
-                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                },
-            });
+                updateStatus,
+                ButtonRow(installUpdateButton, postponeUpdateButton),
+            },
+        };
+        panel.Children.Add(updateBanner);
         backgroundErrorText.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        backgroundErrorBanner.Padding = new Thickness(12);
-        backgroundErrorBanner.CornerRadius = new CornerRadius(8);
-        backgroundErrorBanner.BorderThickness = new Thickness(2);
-        backgroundErrorBanner.BorderBrush = Avalonia.Media.Brushes.IndianRed;
+        backgroundErrorText.Foreground = PrimaryText;
+        backgroundErrorBanner.Padding = new Thickness(18);
+        backgroundErrorBanner.CornerRadius = new CornerRadius(14);
+        backgroundErrorBanner.Background = Brush("#361A26");
+        backgroundErrorBanner.BorderThickness = new Thickness(1);
+        backgroundErrorBanner.BorderBrush = Danger;
         backgroundErrorBanner.Child = backgroundErrorText;
         panel.Children.Add(backgroundErrorBanner);
-        panel.Children.Add(SectionTitle(GuiText.AccountStep));
-        panel.Children.Add(connectionStatus);
-        panel.Children.Add(connectButton);
-        panel.Children.Add(SectionTitle(GuiText.SoftwareStep));
+        ConfigureStatusText(connectionStatus);
+        panel.Children.Add(
+            SectionCard(
+                GuiText.AccountStep,
+                connectionStatus,
+                ButtonRow(connectButton)));
         integrationStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        panel.Children.Add(integrationStatus);
-        panel.Children.Add(integrationList);
+        ConfigureStatusText(integrationStatus);
         panel.Children.Add(
-            new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
-                {
+            SectionCard(
+                GuiText.SoftwareStep,
+                integrationStatus,
+                integrationList,
+                ButtonRow(
                     installAllIntegrationsButton,
-                    scanIntegrationsButton,
-                },
-            });
-        panel.Children.Add(SectionTitle(GuiText.FolderStep));
-        roots.MinHeight = 110;
-        panel.Children.Add(roots);
-        panel.Children.Add(
-            new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
-                {
-                    chooseFolderButton,
-                    confirmFolderButton,
-                },
-            });
+                    scanIntegrationsButton)));
         previewStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        panel.Children.Add(previewStatus);
-        panel.Children.Add(SectionTitle(GuiText.BackgroundStep));
-        backgroundStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        panel.Children.Add(backgroundStatus);
-        panel.Children.Add(SectionTitle(GuiText.ImportsStep));
-        panel.Children.Add(transferStatus);
+        ConfigureStatusText(previewStatus);
         panel.Children.Add(
+            SectionCard(
+                GuiText.FolderStep,
+                roots,
+                ButtonRow(chooseFolderButton, confirmFolderButton),
+                previewStatus));
+        backgroundStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        ConfigureStatusText(backgroundStatus);
+        panel.Children.Add(
+            SectionCard(
+                GuiText.BackgroundStep,
+                backgroundStatus));
+        transferStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        ConfigureStatusText(transferStatus);
+        panel.Children.Add(
+            SectionCard(
+                GuiText.ImportsStep,
+                transferStatus,
+                ButtonRow(pauseButton, retryButton)));
+        return new ScrollViewer
+        {
+            Content = panel,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives
+                .ScrollBarVisibility.Disabled,
+        };
+    }
+
+    private Control BuildHeader()
+    {
+        var logo = new Border
+        {
+            Width = 58,
+            Height = 58,
+            CornerRadius = new CornerRadius(18),
+            Background = AccentStrong,
+            Child = new TextBlock
+            {
+                Text = "✦",
+                FontSize = 29,
+                Foreground = PrimaryText,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        var identity = new StackPanel
+        {
+            Spacing = 3,
+            Margin = new Thickness(16, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = GuiText.AppName,
+                    FontSize = 28,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = PrimaryText,
+                },
+                new TextBlock
+                {
+                    Text = GuiText.Intro,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = SecondaryText,
+                    FontSize = 14,
+                },
+            },
+        };
+        var version = new Border
+        {
+            Padding = new Thickness(10, 5),
+            CornerRadius = new CornerRadius(20),
+            Background = SurfaceRaised,
+            BorderBrush = BorderColor,
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = new TextBlock
+            {
+                Text = $"v{updates.CurrentVersion}",
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = SecondaryText,
+            },
+        };
+        var headerGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+        };
+        headerGrid.Children.Add(logo);
+        Grid.SetColumn(identity, 1);
+        headerGrid.Children.Add(identity);
+        Grid.SetColumn(version, 2);
+        headerGrid.Children.Add(version);
+        return new Border
+        {
+            Padding = new Thickness(24),
+            CornerRadius = new CornerRadius(18),
+            Background = Surface,
+            BorderBrush = BorderColor,
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Spacing = 18,
+                Children =
+                {
+                    headerGrid,
+                    new Border
+                    {
+                        Padding = new Thickness(14, 11),
+                        CornerRadius = new CornerRadius(10),
+                        Background = Brush("#0D2B28"),
+                        Child = new TextBlock
+                        {
+                            Text = $"✓  {GuiText.AdditiveSafety}",
+                            TextWrapping = TextWrapping.Wrap,
+                            Foreground = Success,
+                            FontSize = 13,
+                        },
+                    },
+                },
+            },
+        };
+    }
+
+    private static Border SectionCard(string title, params Control[] content)
+    {
+        var body = new StackPanel { Spacing = 13 };
+        body.Children.Add(
             new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 10,
+                Spacing = 11,
                 Children =
                 {
-                    pauseButton,
-                    retryButton,
+                    new Border
+                    {
+                        Width = 4,
+                        Height = 25,
+                        CornerRadius = new CornerRadius(4),
+                        Background = Accent,
+                    },
+                    new TextBlock
+                    {
+                        Text = title,
+                        FontSize = 18,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = PrimaryText,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
                 },
             });
-        return new ScrollViewer { Content = panel };
+        foreach (var control in content)
+        {
+            body.Children.Add(control);
+        }
+
+        return new Border
+        {
+            Padding = new Thickness(20),
+            CornerRadius = new CornerRadius(15),
+            Background = Surface,
+            BorderBrush = BorderColor,
+            BorderThickness = new Thickness(1),
+            Child = body,
+        };
     }
+
+    private static WrapPanel ButtonRow(params Control[] controls)
+    {
+        var row = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+        };
+        foreach (var control in controls)
+        {
+            control.Margin = new Thickness(0, 0, 10, 8);
+            row.Children.Add(control);
+        }
+
+        return row;
+    }
+
+    private static void ConfigureStatusText(TextBlock text)
+    {
+        text.Foreground = SecondaryText;
+        text.FontSize = 14;
+        text.LineHeight = 21;
+    }
+
+    private void ConfigureButtons()
+    {
+        ConfigureButton(connectButton, primary: true);
+        ConfigureButton(chooseFolderButton, primary: true);
+        ConfigureButton(confirmFolderButton, primary: true);
+        ConfigureButton(installAllIntegrationsButton, primary: true);
+        ConfigureButton(installUpdateButton, primary: true);
+        ConfigureButton(scanIntegrationsButton);
+        ConfigureButton(pauseButton);
+        ConfigureButton(retryButton);
+        ConfigureButton(postponeUpdateButton);
+    }
+
+    private static void ConfigureButton(
+        Button button,
+        bool primary = false,
+        bool danger = false)
+    {
+        button.MinHeight = 40;
+        button.Padding = new Thickness(16, 8);
+        button.CornerRadius = new CornerRadius(9);
+        button.FontWeight = FontWeight.SemiBold;
+        button.FontSize = 13;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Background = primary
+            ? AccentStrong
+            : danger
+                ? Brush("#3A1C28")
+                : SurfaceRaised;
+        button.Foreground = danger ? Danger : PrimaryText;
+        button.BorderBrush = primary
+            ? AccentStrong
+            : danger
+                ? Brush("#613042")
+                : BorderColor;
+        button.BorderThickness = new Thickness(1);
+    }
+
+    private static IBrush Brush(string value) =>
+        new SolidColorBrush(Color.Parse(value));
 
     private async void OnOpened(object? sender, EventArgs eventArgs)
     {
@@ -238,6 +459,98 @@ public sealed class MainWindow : Window
             }
             await RefreshIntegrationsAsync();
         }
+        finally
+        {
+            updateTimer.Start();
+            await CheckForUpdatesAsync();
+        }
+    }
+
+    private async void CheckForUpdatesTick(object? sender, EventArgs eventArgs) =>
+        await CheckForUpdatesAsync();
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (updateCheckInProgress || updateInProgress || availableUpdate is not null)
+        {
+            return;
+        }
+
+        updateCheckInProgress = true;
+        try
+        {
+            var configuration = await new SyncConfigurationStore().LoadAsync(
+                lifetimeCancellation.Token);
+            availableUpdate = await updates.CheckIfDueAsync(
+                configuration,
+                lifetimeCancellation.Token);
+            if (availableUpdate is not null)
+            {
+                updateStatus.Text = GuiText.UpdateAvailable(
+                    availableUpdate.Version);
+                installUpdateButton.IsEnabled = true;
+                postponeUpdateButton.IsEnabled = true;
+                updateBanner.IsVisible = true;
+                updateBanner.BringIntoView();
+            }
+        }
+        catch (OperationCanceledException) when (
+            lifetimeCancellation.IsCancellationRequested)
+        {
+        }
+        catch
+        {
+        }
+        finally
+        {
+            updateCheckInProgress = false;
+        }
+    }
+
+    private async void InstallUpdateClicked(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs eventArgs)
+    {
+        if (availableUpdate is null || updateInProgress)
+        {
+            return;
+        }
+
+        installUpdateButton.IsEnabled = false;
+        postponeUpdateButton.IsEnabled = false;
+        updateStatus.Text = GuiText.DownloadingUpdate;
+        SetInteractive(false);
+        try
+        {
+            var configuration = await new SyncConfigurationStore().LoadAsync(
+                lifetimeCancellation.Token);
+            await updates.LaunchUpdaterAsync(
+                availableUpdate,
+                configuration,
+                lifetimeCancellation.Token);
+            updateInProgress = true;
+            updateStatus.Text = GuiText.InstallingUpdate;
+            Close();
+        }
+        catch (OperationCanceledException) when (
+            lifetimeCancellation.IsCancellationRequested)
+        {
+        }
+        catch
+        {
+            updateStatus.Text = GuiText.UpdateFailed;
+            installUpdateButton.IsEnabled = true;
+            postponeUpdateButton.IsEnabled = true;
+            SetInteractive(true);
+        }
+    }
+
+    private void PostponeUpdateClicked(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs eventArgs)
+    {
+        availableUpdate = null;
+        updateBanner.IsVisible = false;
     }
 
     private async void ConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs eventArgs)
@@ -432,10 +745,19 @@ public sealed class MainWindow : Window
         if (configuredRoots.Count == 0)
         {
             roots.Children.Add(
-                new TextBlock
+                new Border
                 {
-                    Text = GuiText.NoCaptureFolders,
-                    Opacity = 0.75,
+                    Padding = new Thickness(14),
+                    CornerRadius = new CornerRadius(10),
+                    Background = Brush("#0D1424"),
+                    BorderBrush = BorderColor,
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = GuiText.NoCaptureFolders,
+                        Foreground = SecondaryText,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
                 });
             return;
         }
@@ -451,8 +773,10 @@ public sealed class MainWindow : Window
         var path = new TextBlock
         {
             Text = root.Path,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
+            Foreground = PrimaryText,
+            FontWeight = FontWeight.Medium,
         };
         var stopButton = new Button
         {
@@ -461,20 +785,47 @@ public sealed class MainWindow : Window
             Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        ConfigureButton(stopButton, danger: true);
         stopButton.Click += async (_, _) => await RemoveRootAsync(root.Id);
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
         };
-        grid.Children.Add(path);
+        var details = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new Border
+                {
+                    Width = 32,
+                    Height = 32,
+                    CornerRadius = new CornerRadius(9),
+                    Background = Brush("#1B2A52"),
+                    Child = new TextBlock
+                    {
+                        Text = "↗",
+                        Foreground = Accent,
+                        FontSize = 16,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+                path,
+            },
+        };
+        grid.Children.Add(details);
         Grid.SetColumn(stopButton, 1);
         grid.Children.Add(stopButton);
         return new Border
         {
-            Padding = new Thickness(12),
-            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14),
+            CornerRadius = new CornerRadius(11),
+            Background = SurfaceRaised,
             BorderThickness = new Thickness(1),
-            BorderBrush = Avalonia.Media.Brushes.Gray,
+            BorderBrush = BorderColor,
             Child = grid,
         };
     }
@@ -710,20 +1061,17 @@ public sealed class MainWindow : Window
     {
         var details = new StackPanel
         {
-            Spacing = 2,
+            Spacing = 7,
             Children =
             {
                 new TextBlock
                 {
                     Text = integration.Name,
-                    FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = PrimaryText,
+                    FontSize = 15,
                 },
-                new TextBlock
-                {
-                    Text = $"{StateLabel(integration.State)} — {integration.Summary}",
-                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                    Opacity = 0.75,
-                },
+                IntegrationStateRow(integration),
             },
         };
         var grid = new Grid
@@ -742,6 +1090,7 @@ public sealed class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(12, 0, 0, 0),
             };
+            ConfigureButton(installButton, primary: true);
             installButton.Click += async (_, _) =>
             {
                 if (integrationSetupInProgress)
@@ -784,11 +1133,61 @@ public sealed class MainWindow : Window
 
         return new Border
         {
-            Padding = new Thickness(12),
-            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(15),
+            CornerRadius = new CornerRadius(11),
+            Background = SurfaceRaised,
             BorderThickness = new Thickness(1),
-            BorderBrush = Avalonia.Media.Brushes.Gray,
+            BorderBrush = BorderColor,
             Child = grid,
+        };
+    }
+
+    private static Grid IntegrationStateRow(DesktopIntegration integration)
+    {
+        var summary = new TextBlock
+        {
+            Text = integration.Summary,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(9, 0, 0, 0),
+        };
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+        };
+        row.Children.Add(StateBadge(integration.State));
+        Grid.SetColumn(summary, 1);
+        row.Children.Add(summary);
+        return row;
+    }
+
+    private static Border StateBadge(DesktopIntegrationState state)
+    {
+        var (foreground, background) = state switch
+        {
+            DesktopIntegrationState.Installed =>
+                (Success, Brush("#123329")),
+            DesktopIntegrationState.Error =>
+                (Danger, Brush("#3A1C28")),
+            DesktopIntegrationState.Detected =>
+                (Warning, Brush("#332A16")),
+            _ =>
+                (SecondaryText, Brush("#20283A")),
+        };
+        return new Border
+        {
+            Padding = new Thickness(8, 3),
+            CornerRadius = new CornerRadius(12),
+            Background = background,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = StateLabel(state),
+                Foreground = foreground,
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+            },
         };
     }
 
@@ -851,6 +1250,7 @@ public sealed class MainWindow : Window
         closeInProgress = true;
         backgroundErrorBanner.IsVisible = false;
         statusTimer.Stop();
+        updateTimer.Stop();
         SetInteractive(false);
         var agentStopped = agent is null;
         if (agent is not null)
@@ -870,8 +1270,8 @@ public sealed class MainWindow : Window
             }
         }
 
-        var backgroundStarted = !backgroundSyncReady;
-        if (backgroundSyncReady && agentStopped)
+        var backgroundStarted = updateInProgress || !backgroundSyncReady;
+        if (!updateInProgress && backgroundSyncReady && agentStopped)
         {
             backgroundStatus.Text = GuiText.BackgroundStarting;
             using var startTimeout = new CancellationTokenSource(
@@ -984,15 +1384,6 @@ public sealed class MainWindow : Window
         retryButton.IsEnabled = enabled;
         RefreshRoots();
     }
-
-    private static TextBlock SectionTitle(string text) =>
-        new()
-        {
-            Text = text,
-            FontSize = 18,
-            FontWeight = Avalonia.Media.FontWeight.SemiBold,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
 
     private static ISecureCredentialStore CredentialStore(
         SyncAgentConfiguration configuration)

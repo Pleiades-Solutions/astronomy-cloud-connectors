@@ -233,6 +233,7 @@ class PreparedUpload:
     expected_bytes: int
     expires_at: datetime
     upload_token: str
+    ingestion_batch_id: str | None = None
     headers: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
@@ -253,6 +254,7 @@ class PreparedUpload:
             expected_bytes=int(expected),
             expires_at=_required_datetime(value, "expiresAt"),
             upload_token=_required_string(value, "uploadToken"),
+            ingestion_batch_id=_optional_string(value, "ingestionBatchId"),
             headers=parsed_headers,
         )
 
@@ -264,6 +266,7 @@ class PreparedUpload:
             "expectedBytes": str(self.expected_bytes),
             "expiresAt": datetime_wire(self.expires_at),
             "uploadToken": self.upload_token,
+            "ingestionBatchId": self.ingestion_batch_id,
             "headers": dict(self.headers),
         }
 
@@ -275,6 +278,7 @@ class ImportPreparation:
     destination: ImportDestination | None
     upload: PreparedUpload | None
     asset_id: str | None
+    ingestion_batch_id: str | None
 
     @classmethod
     def from_json(cls, value: Mapping[str, object]) -> "ImportPreparation":
@@ -294,6 +298,7 @@ class ImportPreparation:
             if isinstance(upload_value, Mapping)
             else None,
             asset_id=_optional_string(value, "assetId"),
+            ingestion_batch_id=_optional_string(value, "ingestionBatchId"),
         )
 
 

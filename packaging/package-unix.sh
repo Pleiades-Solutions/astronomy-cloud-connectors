@@ -72,7 +72,8 @@ verify_publish_output() {
   local rid="$1"
   local cli="$artifacts_root/$rid/cli/astronomy-cloud-sync"
   local gui="$artifacts_root/$rid/gui/AstronomyCloud.Sync"
-  if [[ ! -x "$cli" || ! -x "$gui" ]]; then
+  local updater="$artifacts_root/$rid/updater/AstronomyCloud.Sync.Updater"
+  if [[ ! -x "$cli" || ! -x "$gui" || ! -x "$updater" ]]; then
     echo "Publish output is incomplete for $rid. Run publish-all.sh first." >&2
     exit 1
   fi
@@ -259,6 +260,8 @@ package_macos() (
     "$dmg_root"
   cp -R "$artifacts_root/$rid/gui/." "$app/MacOS/"
   cp "$artifacts_root/$rid/cli/astronomy-cloud-sync" "$app/Resources/bin/"
+  cp "$artifacts_root/$rid/updater/AstronomyCloud.Sync.Updater" \
+    "$app/Resources/bin/"
   cp packaging/install-macos-user-service.sh \
     "$app/Resources/bin/astronomy-cloud-sync-enable-background"
   cp packaging/com.astronomy.cloud.sync.plist "$app/Resources/"
@@ -285,9 +288,13 @@ package_macos() (
   chmod 755 \
     "$app/MacOS/AstronomyCloud.Sync" \
     "$app/Resources/bin/astronomy-cloud-sync" \
+    "$app/Resources/bin/AstronomyCloud.Sync.Updater" \
     "$app/Resources/bin/astronomy-cloud-sync-enable-background"
   verify_macos_architecture "$app/MacOS/AstronomyCloud.Sync" "$rid"
   verify_macos_architecture "$app/Resources/bin/astronomy-cloud-sync" "$rid"
+  verify_macos_architecture \
+    "$app/Resources/bin/AstronomyCloud.Sync.Updater" \
+    "$rid"
 
   if [[ "$release_mode" == "release" ]]; then
     while IFS= read -r -d '' candidate; do
@@ -425,6 +432,8 @@ package_debian() (
   cp "$artifacts_root/$rid/cli/astronomy-cloud-sync" "$root/usr/bin/"
   cp "$artifacts_root/$rid/gui/AstronomyCloud.Sync" \
     "$root/opt/astronomy-cloud-sync/"
+  cp "$artifacts_root/$rid/updater/AstronomyCloud.Sync.Updater" \
+    "$root/opt/astronomy-cloud-sync/"
   local setup_executable=""
   if [[ "$release_mode" == "release" ]]; then
     setup_executable="$(resolve_setup_executable)"
@@ -446,10 +455,14 @@ package_debian() (
   cp LICENSE "$root/usr/share/doc/astronomy-cloud-sync/copyright"
   chmod 755 \
     "$root/usr/bin/astronomy-cloud-sync" \
-    "$root/opt/astronomy-cloud-sync/AstronomyCloud.Sync"
+    "$root/opt/astronomy-cloud-sync/AstronomyCloud.Sync" \
+    "$root/opt/astronomy-cloud-sync/AstronomyCloud.Sync.Updater"
   verify_linux_architecture "$root/usr/bin/astronomy-cloud-sync" "$rid"
   verify_linux_architecture \
     "$root/opt/astronomy-cloud-sync/AstronomyCloud.Sync" \
+    "$rid"
+  verify_linux_architecture \
+    "$root/opt/astronomy-cloud-sync/AstronomyCloud.Sync.Updater" \
     "$rid"
   chmod 644 \
     "$root/usr/lib/systemd/user/astronomy-cloud-sync.service" \
