@@ -67,7 +67,7 @@
       </Directory>
     </StandardDirectory>
 
-    <StandardDirectory Id="ProgramMenuFolder">
+    <StandardDirectory Id="CommonProgramsFolder">
       <Directory Id="ApplicationProgramsFolder" Name="Astronomy Cloud Sync">
         <Component Id="ApplicationShortcutComponent" Guid="*">
           <Shortcut
